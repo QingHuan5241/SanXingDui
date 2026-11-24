@@ -1,0 +1,71 @@
+# ============================================================
+# Unity / 团结引擎 工程 .gitignore
+# 放置位置：仓库根目录（与 Assets/、Packages/、ProjectSettings/ 同级）
+# ============================================================
+
+# ---------- 引擎生成目录（绝对不要提交） ----------
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# ---------- 团结引擎特有 / 国产化工具链 ----------
+/[Tt]uanjie[Bb]uild/
+*.tjbuild
+*.tjsln
+*.tjproj
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# ---------- IDE ----------
+/.vs/
+/.idea/
+/.vscode/          # 如果组内统一配置需要保留，改成只忽略 *.json
+*.csproj
+*.sln
+
+# ---------- 系统垃圾 ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 构建产物 ----------
+*.apk
+*.aab
+*.unitypackage
+*.app
+/[Ee]xported[Oo]bj/
+/[Aa]sset[Bb]undles/
+
+# ---------- 崩溃日志 ----------
+sysinfo.txt
+crashlytics-build.properties
+
+# ---------- 临时文件 ----------
+*~
+*.swp
+*.tmp
+
+# ============================================================
+# 注意：以下内容必须提交，不要加到 ignore 里
+#   Assets/**            所有源码与资源
+#   Packages/manifest.json
+#   ProjectSettings/**   包括 ProjectVersion.txt
+#   所有 *.meta 文件      丢了 meta 等于所有引用断裂
+# ============================================================

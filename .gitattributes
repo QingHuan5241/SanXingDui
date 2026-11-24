@@ -1,2 +1,72 @@
-# Auto detect text files and perform LF normalization
+# ============================================================
+# Unity / 团结引擎 .gitattributes
+# 放置位置：仓库根目录，覆盖已有的 .gitattributes
+# 作用：① 统一换行符 ② 场景/预制体走 YAML 合并 ③ 大二进制走 LFS
+# ============================================================
+
+# ---------- 基础上：自动识别文本、统一 LF ----------
 * text=auto
+
+# 这两个必须保持原样，Windows 换行会破坏脚本
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+*.sh   text eol=lf
+
+# ---------- YAML 资产：用 UnityYAMLMerge 做智能合并 ----------
+# .unity 是原版 Unity 的场景后缀
+# .scene 是团结引擎的场景后缀（两者都要写）
+*.unity      text merge=unityyamlmerge eol=lf
+*.scene      text merge=unityyamlmerge eol=lf
+*.prefab     text merge=unityyamlmerge eol=lf
+*.asset      text merge=unityyamlmerge eol=lf
+*.mat        text merge=unityyamlmerge eol=lf
+*.controller text merge=unityyamlmerge eol=lf
+*.anim       text merge=unityyamlmerge eol=lf
+*.overrideController text merge=unityyamlmerge eol=lf
+*.physicMaterial     text merge=unityyamlmerge eol=lf
+*.physicsMaterial2D  text merge=unityyamlmerge eol=lf
+*.preset     text merge=unityyamlmerge eol=lf
+*.mask       text merge=unityyamlmerge eol=lf
+*.meta       text
+
+# ---------- 大二进制文件：走 Git LFS ----------
+*.fbx    filter=lfs diff=lfs merge=lfs -text
+*.obj    filter=lfs diff=lfs merge=lfs -text
+*.blend  filter=lfs diff=lfs merge=lfs -text
+*.max    filter=lfs diff=lfs merge=lfs -text
+*.ma     filter=lfs diff=lfs merge=lfs -text
+*.mb     filter=lfs diff=lfs merge=lfs -text
+*.3ds    filter=lfs diff=lfs merge=lfs -text
+*.dae    filter=lfs diff=lfs merge=lfs -text
+
+*.psd    filter=lfs diff=lfs merge=lfs -text
+*.tga    filter=lfs diff=lfs merge=lfs -text
+*.tif    filter=lfs diff=lfs merge=lfs -text
+*.tiff   filter=lfs diff=lfs merge=lfs -text
+*.exr    filter=lfs diff=lfs merge=lfs -text
+*.hdr    filter=lfs diff=lfs merge=lfs -text
+*.png    filter=lfs diff=lfs merge=lfs -text
+*.jpg    filter=lfs diff=lfs merge=lfs -text
+*.jpeg   filter=lfs diff=lfs merge=lfs -text
+
+*.wav    filter=lfs diff=lfs merge=lfs -text
+*.mp3    filter=lfs diff=lfs merge=lfs -text
+*.ogg    filter=lfs diff=lfs merge=lfs -text
+*.mp4    filter=lfs diff=lfs merge=lfs -text
+*.mov    filter=lfs diff=lfs merge=lfs -text
+
+*.ttf    filter=lfs diff=lfs merge=lfs -text
+*.otf    filter=lfs diff=lfs merge=lfs -text
+*.ttc    filter=lfs diff=lfs merge=lfs -text
+
+*.zip    filter=lfs diff=lfs merge=lfs -text
+*.7z     filter=lfs diff=lfs merge=lfs -text
+*.rar    filter=lfs diff=lfs merge=lfs -text
+
+# ---------- 小贴图与代码：不占 LFS 配额，走普通存储 ----------
+*.shader text
+*.cginc  text
+*.hlsl   text
+*.glsl   text
+*.cs     text diff=csharp
