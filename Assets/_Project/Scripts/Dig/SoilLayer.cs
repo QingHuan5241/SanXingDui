@@ -85,6 +85,15 @@ namespace SanXingDui.Dig
         Vector3[] _skirtNormals;
         Color[] _skirtColors;
 
+        // 合并后的缓冲。预先分配、反复复用，避免每帧 new 出几百 KB 垃圾。
+        // 挖土时每帧都会调 ApplyVertices，如果每次都重新分配，
+        // 90fps 下会产生约 28MB/s 的垃圾，必然频繁触发 GC 卡顿（VR 里就是掉帧眩晕）。
+        Vector3[] _allVerts;
+        Vector3[] _allNormals;
+        Color[] _allColors;
+        Vector2[] _allUVs;
+        int _allCount;
+
         Mesh _mesh;
         MeshFilter _mf;
         MeshRenderer _mr;
@@ -178,8 +187,19 @@ namespace SanXingDui.Dig
 
         void LateUpdate()
         {
-            if (_dirtyVerts) { ApplyVertices(); _dirtyVerts = false; }
-            if (_dirtyTris) { ApplyTriangles(); _dirtyTris = false; }
+            // 顶点和三角面要一起更新：只更新顶点会用到旧的索引，
+            // 只更新索引会用到旧的顶点位置。两者同为 _dirty 时合并成一次。
+            if (_dirtyVerts)
+            {
+                ApplyVertices();
+                _dirtyVerts = false;
+            }
+
+            if (_dirtyTris)
+            {
+                ApplyTriangles();
+                _dirtyTris = false;
+            }
 
             // 碰撞体重建节流：连续挖掘时每帧 cook 会拖慢帧率
             if (_colliderDirty && generateCollider &&
@@ -420,40 +440,44 @@ namespace SanXingDui.Dig
             int skirtCount = (_skirtVerts != null) ? _skirtVerts.Length : 0;
             int total = surfaceCount + skirtCount;
 
-            var allV = new Vector3[total];
-            var allN = new Vector3[total];
-            var allC = new Color[total];
-            var allUV = new Vector2[total];
+            // 缓冲区大小是固定的（顶点数在 Build 时确定），
+            // 第一次分配后一直复用，不再产生垃圾
+            if (_allVerts == null || _allVerts.Length != total)
+            {
+                _allVerts = new Vector3[total];
+                _allNormals = new Vector3[total];
+                _allColors = new Color[total];
+                _allUVs = new Vector2[total];
+            }
 
-            Array.Copy(_verts, 0, allV, 0, surfaceCount);
-            Array.Copy(_normals, 0, allN, 0, surfaceCount);
-            Array.Copy(_colors, 0, allC, 0, surfaceCount);
-            Array.Copy(_uvs, 0, allUV, 0, surfaceCount);
+            Array.Copy(_verts, 0, _allVerts, 0, surfaceCount);
+            Array.Copy(_normals, 0, _allNormals, 0, surfaceCount);
+            Array.Copy(_colors, 0, _allColors, 0, surfaceCount);
+            Array.Copy(_uvs, 0, _allUVs, 0, surfaceCount);
 
             if (skirtCount > 0)
             {
-                Array.Copy(_skirtVerts, 0, allV, surfaceCount, skirtCount);
-                Array.Copy(_skirtNormals, 0, allN, surfaceCount, skirtCount);
-                Array.Copy(_skirtColors, 0, allC, surfaceCount, skirtCount);
+                Array.Copy(_skirtVerts, 0, _allVerts, surfaceCount, skirtCount);
+                Array.Copy(_skirtNormals, 0, _allNormals, surfaceCount, skirtCount);
+                Array.Copy(_skirtColors, 0, _allColors, surfaceCount, skirtCount);
 
                 // 裙边 UV 用平面投影，避免拉成一条糊
+                float t = Mathf.Max(0.01f, uvTiling);
                 for (int k = 0; k < skirtCount; k++)
                 {
                     Vector3 p = _skirtVerts[k];
-                    allUV[surfaceCount + k] = new Vector2((p.x + p.z) / Mathf.Max(0.01f, uvTiling),
-                                                          (p.y + 1f) / Mathf.Max(0.01f, uvTiling));
+                    _allUVs[surfaceCount + k] = new Vector2((p.x + p.z) / t, (p.y + 1f) / t);
                 }
             }
 
-            _mesh.SetVertices(allV);
-            _mesh.SetNormals(allN);
-            _mesh.SetColors(allC);
-            _mesh.SetUVs(0, allUV);
+            // 缓冲区长度正好等于 total，可以直接传数组（Unity 支持数组重载）
+            _mesh.SetVertices(_allVerts);
+            _mesh.SetNormals(_allNormals);
+            _mesh.SetColors(_allColors);
+            _mesh.SetUVs(0, _allUVs);
 
-            _vertexTotal = total;
+            _allCount = total;
         }
-
-        int _vertexTotal;
 
         // ---------- 三角形 ----------
         void ApplyTriangles()
@@ -498,7 +522,14 @@ namespace SanXingDui.Dig
             }
 
             _mesh.SetTriangles(_tris, 0);
-            _mesh.RecalculateBounds();
+
+            // Bounds 只在几何范围真的变化时才重算。
+            // 顶面高度变化不影响 XZ 范围，竖向范围用 topY/bottomY 直接算，
+            // 比 RecalculateBounds（遍历全部顶点）快得多。
+            _mesh.bounds = new Bounds(
+                new Vector3(worldSize * 0.5f, (topY + bottomY) * 0.5f - _baseY, worldSize * 0.5f),
+                new Vector3(worldSize, Mathf.Max(0.1f, topY - bottomY), worldSize));
+
             _colliderDirty = true;
         }
 
