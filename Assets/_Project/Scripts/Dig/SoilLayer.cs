@@ -649,6 +649,9 @@ namespace SanXingDui.Dig
 
             float floorY = Mathf.Max(cutFloorY, bottomY);
 
+            // 同 BrushLooseSoil：高度场里不能出现非有限值
+            if (float.IsNaN(floorY) || float.IsInfinity(floorY)) return 0f;
+
             // 把世界向量转到铲面局部（反向旋转 yaw），再用轴对齐判定
             float rad = -yawDegrees * Mathf.Deg2Rad;
             float cos = Mathf.Cos(rad);
@@ -779,6 +782,11 @@ namespace SanXingDui.Dig
             EnsureBuilt();
             if (_h == null || _loose == null || size.x <= 0f || size.y <= 0f) return 0f;
 
+            // 高度场里的每一个值都必须是有限的。
+            // 一旦写进 ±∞ 或 NaN，网格包围盒会变成 Invalid AABB，
+            // 编辑器会以每秒数 MB 的速度刷日志，直接把编译器卡死。
+            if (float.IsNaN(floorY) || float.IsInfinity(floorY)) return 0f;
+
             int n = resolution;
             float halfW = size.x * 0.5f;
             float halfD = size.y * 0.5f;
@@ -794,7 +802,6 @@ namespace SanXingDui.Dig
             float sin = Mathf.Sin(rad);
 
             float removed = 0f;
-            int clearedLoose = 0;
 
             for (int j = j0; j <= j1; j++)
             for (int i = i0; i <= i1; i++)
@@ -808,19 +815,21 @@ namespace SanXingDui.Dig
                 float lz = dx * sin + dz * cos;
                 if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
 
-                // 刷子单次下削量比铲子小，模拟一点点扫
-                float target = Mathf.Max(floorY, _h[i, j] - Mathf.Max(0.001f, maxDepth));
+                // 一次性削到目标高度：刷子扫到哪，那里的浮土就直接到位。
+                // 不按 maxDepth 一层层削的原因：
+                //   土层是 5cm 一格，如果每帧只削 2cm，同一格要刷 2~3 帧才算完，
+                //   实测 150 帧才掉 5 格，手感极差。
+                float target = Mathf.Min(floorY, _h[i, j]);
                 if (target >= _h[i, j]) continue;
 
                 removed += (_h[i, j] - target) * _cell * _cell;
                 _h[i, j] = target;
 
-                // 已经削到文物表面以下就取消浮土标记
-                if (_h[i, j] <= floorY + 0.001f)
+                // 已经削到目标高度以下就取消浮土标记
+                if (_h[i, j] <= floorY + 0.0005f)
                 {
                     _loose[i, j] = false;
                     _looseCount--;
-                    clearedLoose++;
                 }
             }
 
@@ -845,6 +854,35 @@ namespace SanXingDui.Dig
 
         /// <summary>还剩多少浮土格（0 表示清干净了）。</summary>
         public int LooseCount => _looseCount;
+
+        /// <summary>统计指定范围内还剩多少浮土格。</summary>
+        public int LooseCountInArea(Vector3 worldCenterXZ, Vector2 size)
+        {
+            EnsureBuilt();
+            if (_loose == null || _looseCount == 0) return 0;
+
+            int n = resolution;
+            float halfW = size.x * 0.5f;
+            float halfD = size.y * 0.5f;
+
+            int i0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.x - halfW - _origin.x) / _cell), 0, n - 1);
+            int i1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.x + halfW - _origin.x) / _cell), 0, n - 1);
+            int j0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.z - halfD - _origin.z) / _cell), 0, n - 1);
+            int j1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.z + halfD - _origin.z) / _cell), 0, n - 1);
+
+            int cnt = 0;
+            for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                if (!_loose[i, j]) continue;
+                float wx = _origin.x + i * _cell;
+                float wz = _origin.z + j * _cell;
+                if (Mathf.Abs(wx - worldCenterXZ.x) > halfW) continue;
+                if (Mathf.Abs(wz - worldCenterXZ.z) > halfD) continue;
+                cnt++;
+            }
+            return cnt;
+        }
 
         /// <summary>清掉指定范围内的所有浮土标记（不论高度）。</summary>
         public int ClearLooseMark(Vector3 worldCenterXZ, Vector2 size)
