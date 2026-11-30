@@ -32,6 +32,9 @@ namespace SanXingDui.Dig
         [Tooltip("提示停留时间（秒）")]
         public float tipDuration = 2.6f;
 
+        [Tooltip("副标题字号。主标题固定 76，副标题用这个值缩小一档")]
+        public int subtitleFontSize = 30;
+
         [Header("文字")]
         public string tipFormat = "发现文物：{0}";
         public string tipSubtitle = "此处土层已受保护，请改用小工具清理";
@@ -54,6 +57,7 @@ namespace SanXingDui.Dig
         // ---------- 运行时 ----------
         float _lastHapticTime = -10f;
         float _tipUntil;
+        GameObject _tipRoot;
         readonly List<RendererState> _highlighted = new List<RendererState>();
 
         struct RendererState
@@ -111,9 +115,9 @@ namespace SanXingDui.Dig
 
         void Update()
         {
-            // 提示文字到时隐藏
-            if (tipText != null && tipText.gameObject.activeSelf && Time.time > _tipUntil)
-                tipText.gameObject.SetActive(false);
+            // 整个提示面板到时隐藏
+            if (_tipRoot != null && _tipRoot.activeSelf && Time.time > _tipUntil)
+                _tipRoot.SetActive(false);
 
             // 高亮到时还原
             for (int i = _highlighted.Count - 1; i >= 0; i--)
@@ -146,12 +150,16 @@ namespace SanXingDui.Dig
         {
             if (tipText == null) return;
 
+            // 主标题用大字号，副标题用 <size> 缩小一档
             tipText.text = string.Format(tipFormat, artifactName) +
-                           "\n<size=24>" + tipSubtitle + "</size>";
-            tipText.gameObject.SetActive(true);
-            _tipUntil = Time.time + tipDuration;
+                           "\n<size=" + subtitleFontSize + ">" + tipSubtitle + "</size>";
 
-            if (tipBackground != null) tipBackground.gameObject.SetActive(true);
+            // 面板根就是 TipBackground 所在的物体（不是 canvas）
+            if (_tipRoot == null && tipBackground != null) _tipRoot = tipBackground.gameObject;
+            if (_tipRoot != null) _tipRoot.SetActive(true);
+            else tipText.gameObject.SetActive(true);
+
+            _tipUntil = Time.time + tipDuration;
         }
 
         // ---------- 震动 ----------
@@ -238,36 +246,67 @@ namespace SanXingDui.Dig
 
                 canvas = cgo.AddComponent<Canvas>();
                 canvas.renderMode = RenderMode.WorldSpace;
+                canvas.sortingOrder = 100;
 
                 var scaler = cgo.AddComponent<CanvasScaler>();
                 scaler.dynamicPixelsPerUnit = 30f;
+
+                // 整体放在视野下方，不挡视线中心。
+                // 0.0006 的缩放让 1 像素约等于 0.6mm，大字号在 0.7m 处正好占视场一角。
+                canvas.transform.localPosition = new Vector3(0f, -0.05f, 0.75f);
+                canvas.transform.localRotation = Quaternion.identity;
+                canvas.transform.localScale = Vector3.one * 0.0012f;
             }
 
             if (tipText != null) return;
 
+            // ---- 背景板 ----
+            var bgGo = new GameObject("TipBackground");
+            bgGo.transform.SetParent(canvas.transform, false);
+
+            tipBackground = bgGo.AddComponent<Image>();
+            tipBackground.color = new Color(0.06f, 0.05f, 0.04f, 0.78f);
+            tipBackground.raycastTarget = false;
+
+            var bgRt = tipBackground.rectTransform;
+            bgRt.sizeDelta = new Vector2(600f, 180f);
+            bgRt.anchoredPosition = Vector2.zero;
+
+            // ---- 左边一条强调色 ----
+            var barGo = new GameObject("TipAccent");
+            barGo.transform.SetParent(bgGo.transform, false);
+            var bar = barGo.AddComponent<Image>();
+            bar.color = new Color(0.95f, 0.72f, 0.30f, 0.95f);
+            bar.raycastTarget = false;
+            var barRt = bar.rectTransform;
+            barRt.sizeDelta = new Vector2(8f, 180f);
+            barRt.anchoredPosition = new Vector2(-296f, 0f);
+
+            // ---- 主文字 ----
             var go = new GameObject("TipText");
-            go.transform.SetParent(canvas.transform, false);
+            go.transform.SetParent(bgGo.transform, false);
 
             tipText = go.AddComponent<Text>();
             tipText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (tipText.font == null) tipText.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            tipText.fontSize = 40;
+            tipText.fontSize = 46;                       // 大字号，VR 里看得清
+            tipText.fontStyle = FontStyle.Bold;
             tipText.alignment = TextAnchor.MiddleCenter;
-            tipText.color = new Color(1f, 0.94f, 0.72f);
+            tipText.color = new Color(1f, 0.93f, 0.70f);
             tipText.horizontalOverflow = HorizontalWrapMode.Overflow;
             tipText.verticalOverflow = VerticalWrapMode.Overflow;
             tipText.supportRichText = true;
+            tipText.lineSpacing = 1.15f;
+            tipText.raycastTarget = false;
             tipText.text = "";
 
             var rt = tipText.rectTransform;
-            rt.sizeDelta = new Vector2(900f, 140f);
+            rt.sizeDelta = new Vector2(560f, 160f);
+            rt.anchoredPosition = new Vector2(0f, 0f);
 
-            // 视野下方一点，不挡视线中心
-            canvas.transform.localPosition = new Vector3(0f, -0.20f, 0.75f);
-            canvas.transform.localRotation = Quaternion.identity;
-            canvas.transform.localScale = Vector3.one * 0.00085f;
-
-            go.SetActive(false);
+            // ---- 整个面板初始隐藏 ----
+            _tipRoot = bgGo;
+            bgGo.SetActive(false);
         }
     }
 }
