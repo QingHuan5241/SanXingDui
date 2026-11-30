@@ -67,6 +67,12 @@ namespace SanXingDui.Dig
         Transform _visual;
         Transform _overburden;
         Renderer _visualRenderer;
+        // 文物真实表面的高度图。噪声变形的模型没有解析式，
+        // 所以在构建时把网格顶点烘焙成一张小高度图，运行时查表。
+        const int SurfaceRes = 24;
+        float[] _surfaceMap;
+        float _sMinX, _sMaxX, _sMinZ, _sMaxZ;
+        SoilLayer _soil;
         Renderer _overburdenRenderer;
 
         float _topY;            // 文物顶面世界高度
@@ -133,6 +139,7 @@ namespace SanXingDui.Dig
             BuildMesh(_visual, shapeRadius, shapeSeed, lumpiness, artifactColor,
                       shapeSeed, meridians, parallels);
 
+
             // 浮土：外扩一圈、稍扁，噪声换个相位，看起来像盖着一层松土
             Vector3 obRadius = shapeRadius + new Vector3(overburdenSpread,
                                                          overburdenThickness * 0.6f,
@@ -142,6 +149,9 @@ namespace SanXingDui.Dig
 
             _overburden.localPosition = new Vector3(0f, overburdenThickness * 0.5f, 0f);
             _overburden.gameObject.SetActive(!OverburdenCleared);
+
+            // 网格建好后立刻烘焙表面高度图
+            BakeSurfaceMap();
 
             _geometryReady = true;
         }
@@ -235,42 +245,143 @@ namespace SanXingDui.Dig
         }
 
         /// <summary>
-        /// 该世界点上方「允许削到的最低高度」，跟着文物曲面走。
+        /// 该世界点上方「允许削到的最低高度」，跟着文物真实表面走。
         ///
-        /// 为什么不能用单一平面高度
-        ///   文物是个凸起的块，如果保护高度只取「最高点」这一个值，
-        ///   那么整个文物覆盖范围内土层都会被削成同一个平面，
-        ///   结果就是文物顶面刚好和土面齐平 —— 看起来土把文物埋住了，
-        ///   而且铲子再也挖不动（已经到保护高度）。
+        /// 为什么不能用理想椭球公式
+        ///   文物网格是「椭球 + 三维噪声变形」生成的，表面并不光滑。
+        ///   如果保护高度按理想椭球算，实际顶点高于椭球的位置会戳出地面，
+        ///   而低于椭球的位置就会残留一层土 —— 玩家会觉得「这块土怎么也清不掉」。
         ///
-        ///   改成逐点计算椭球上表面高度后，土会被削成贴合文物的穹顶形，
-        ///   文物自然从土里「鼓」出来，边缘的土也能继续往下挖。
+        ///   正确做法：直接查网格在这一点上的真实高度。
         /// </summary>
         public float ProtectFloorYAt(Vector3 worldPoint)
         {
             if (Extracted) return float.NegativeInfinity;
 
-            Vector3 local = transform.InverseTransformPoint(worldPoint);
+            float surfaceY = SampleSurfaceY(worldPoint);
+            if (float.IsNegativeInfinity(surfaceY)) return float.NegativeInfinity;
 
-            float ax = _halfX * 1.05f;
-            float az = _halfZ * 1.05f;
+            return OverburdenCleared ? surfaceY : surfaceY + overburdenThickness;
+        }
+
+        /// <summary>
+        /// 把文物网格烘焙成一张「上表面高度图」。
+        ///
+        /// 为什么不用理想椭球、也不用 MeshCollider
+        ///   模型是「椭球 + 三维噪声变形」的，表面不规则：
+        ///     理想椭球公式  -> 高出椭球处土残留、低于椭球处模型戳破土面
+        ///     convex 碰撞体  -> 凸包把噪声凹陷填平，同样对不上
+        ///     非凸碰撞体     -> 准确，但每帧对几十个格子做射线不划算
+        ///   构建时把顶点投影成高度图，一次烘焙、运行时查表 O(1)。
+        /// </summary>
+        void BakeSurfaceMap()
+        {
+            _surfaceMap = null;
+
+            var mf = _visual != null ? _visual.GetComponent<MeshFilter>() : null;
+            var mesh = mf != null ? mf.sharedMesh : null;
+            if (mesh == null) return;
+
+            var verts = mesh.vertices;
+            if (verts == null || verts.Length == 0) return;
+
+            // 用模型局部坐标的范围作为烘焙边界
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float minZ = float.MaxValue, maxZ = float.MinValue;
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var v = verts[i];
+                if (v.x < minX) minX = v.x;
+                if (v.x > maxX) maxX = v.x;
+                if (v.z < minZ) minZ = v.z;
+                if (v.z > maxZ) maxZ = v.z;
+            }
+
+            float padX = Mathf.Max(0.001f, (maxX - minX) * 0.02f);
+            float padZ = Mathf.Max(0.001f, (maxZ - minZ) * 0.02f);
+            minX -= padX; maxX += padX;
+            minZ -= padZ; maxZ += padZ;
+
+            _sMinX = minX; _sMaxX = maxX;
+            _sMinZ = minZ; _sMaxZ = maxZ;
+
+            int n = SurfaceRes;
+            _surfaceMap = new float[n * n];
+            for (int k = 0; k < _surfaceMap.Length; k++) _surfaceMap[k] = float.NegativeInfinity;
+
+            float sx = (maxX - minX) / (n - 1);
+            float sz = (maxZ - minZ) / (n - 1);
+            if (sx <= 0f || sz <= 0f) { _surfaceMap = null; return; }
+
+            // 顶点投影：每个 (x,z) 格子记录最高的 y
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var v = verts[i];
+                int ix = Mathf.Clamp(Mathf.RoundToInt((v.x - minX) / sx), 0, n - 1);
+                int iz = Mathf.Clamp(Mathf.RoundToInt((v.z - minZ) / sz), 0, n - 1);
+                int idx = iz * n + ix;
+                if (v.y > _surfaceMap[idx]) _surfaceMap[idx] = v.y;
+            }
+
+            // 顶点稀疏处会留空，向邻居扩散两轮补上
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var src = (float[])_surfaceMap.Clone();
+                for (int iz = 0; iz < n; iz++)
+                for (int ix = 0; ix < n; ix++)
+                {
+                    int idx = iz * n + ix;
+                    if (!float.IsNegativeInfinity(src[idx])) continue;
+
+                    float best = float.NegativeInfinity;
+                    for (int dz = -1; dz <= 1; dz++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int jz = iz + dz, jx = ix + dx;
+                        if (jz < 0 || jz >= n || jx < 0 || jx >= n) continue;
+                        float v2 = src[jz * n + jx];
+                        if (v2 > best) best = v2;
+                    }
+                    if (!float.IsNegativeInfinity(best)) _surfaceMap[idx] = best;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 采样文物本体在某个世界 XZ 位置上的真实上表面高度。
+        /// 落在模型范围外返回 -∞。
+        /// </summary>
+        float SampleSurfaceY(Vector3 worldPoint)
+        {
+            // 椭圆粗筛
+            Vector3 local = transform.InverseTransformPoint(worldPoint);
+            float ax = _halfX * 1.08f;
+            float az = _halfZ * 1.08f;
             if (ax <= 0f || az <= 0f) return float.NegativeInfinity;
 
             float nx = local.x / ax;
             float nz = local.z / az;
-            float d = nx * nx + nz * nz;
-            if (d > 1f) return float.NegativeInfinity;
+            if (nx * nx + nz * nz > 1f) return float.NegativeInfinity;
 
-            // 椭球上表面：中心高度 + 竖直半轴 * sqrt(1 - 归一化水平距离²)
-            // 用实际渲染包围盒的高度，才能和看到的模型对上
-            float vy = transform.position.y;
+            // 解析椭球兜底
             float ry = _halfY > 0.001f ? _halfY : shapeRadius.y;
-            float dome = Mathf.Sqrt(Mathf.Max(0f, 1f - d)) * ry;
+            float dome = Mathf.Sqrt(Mathf.Max(0f, 1f - nx * nx - nz * nz)) * ry;
+            float fallback = transform.position.y + dome;
 
-            float top = vy + dome;
+            if (_surfaceMap == null) return fallback;
 
-            // 浮土还在的话，整体再抬高一层
-            return OverburdenCleared ? top : top + overburdenThickness;
+            // 查烘焙好的高度图
+            float u = (local.x - _sMinX) / Mathf.Max(1e-5f, _sMaxX - _sMinX);
+            float v = (local.z - _sMinZ) / Mathf.Max(1e-5f, _sMaxZ - _sMinZ);
+            if (u < 0f || u > 1f || v < 0f || v > 1f) return fallback;
+
+            int n = SurfaceRes;
+            int ix = Mathf.Clamp(Mathf.RoundToInt(u * (n - 1)), 0, n - 1);
+            int iz = Mathf.Clamp(Mathf.RoundToInt(v * (n - 1)), 0, n - 1);
+            float y = _surfaceMap[iz * n + ix];
+
+            if (float.IsNegativeInfinity(y)) return fallback;
+            return transform.TransformPoint(new Vector3(local.x, y, local.z)).y;
         }
 
         // ---------- 交互 ----------
@@ -284,8 +395,46 @@ namespace SanXingDui.Dig
             if (_overburdenRenderer != null) _overburdenRenderer.enabled = false;
 
             RecomputeBounds();
+
+            // 把本件覆盖范围内的土清空到文物底部以下。
+            //
+            // 为什么必须这样做
+            //   土层网格是 5cm 一格，文物表面是连续曲面，两者精度不匹配：
+            //     按格子中心取保护高度 -> 土面会盖住文物，出现「清不掉的残留土」
+            //     按格子最低取保护高度 -> 又会挖过头，文物悬在坑里
+            //   无论怎么取，靠保护高度都削不出干净的表面。
+            //   干脆刷完之后直接把这一片的土清掉，让文物完整露出来。
+            //   考古上这也是真实现象：器物周围会清出一个比器物底部更低的工作面。
+            ClearSoilAround();
+
             OnOverburdenCleared?.Invoke(this);
-            Debug.Log($"[Artifact] {displayName} 浮土已清除，可以继续清理文物表面");
+            Debug.Log($"[Artifact] {displayName} 浮土已清除，周围土已清理");
+        }
+
+        /// <summary>
+        /// 把覆盖范围内的土层清空到文物底部以下。
+        /// 由 ClearOverburden 调用，保证刷完浮土后文物是干净露出来的。
+        /// </summary>
+        void ClearSoilAround()
+        {
+            var soil = FindSoil();
+            if (soil == null) return;
+
+            // 削到文物最底部再往下一点
+            float floorY = transform.position.y - _halfY - 0.02f;
+            Vector2 size = new Vector2(_halfX * 2.1f, _halfZ * 2.1f);
+            Vector3 center = new Vector3(transform.position.x, 0f, transform.position.z);
+
+            float removed = soil.ScoopAreaIgnoringArtifacts(center, size, 0f, floorY);
+            if (removed > 0f)
+                Debug.Log($"[Artifact] {displayName} 周围清土 {removed * 1e6f:F0}cm3 到 y={floorY:F3}");
+        }
+
+        SoilLayer FindSoil()
+        {
+            if (_soil == null) _soil = GetComponentInParent<SoilLayer>();
+            if (_soil == null) _soil = UnityEngine.Object.FindObjectOfType<SoilLayer>();
+            return _soil;
         }
 
         /// <summary>文物被提取（拿起/收走）。</summary>

@@ -103,6 +103,7 @@ namespace SanXingDui.Dig
         float _baseY;           // transform.position.y，用来把世界 Y 转成局部 Y
         float _cell;            // 格子边长
 
+        bool _ignoreArtifactProtection;   // 临时绕过文物保护（清土用）
         bool _dirtyVerts;
 
         /// <summary>
@@ -620,7 +621,7 @@ namespace SanXingDui.Dig
             LastScoopBlockedByArtifact = false;
             LastScoopArtifact = null;
 
-            bool hasArtifacts = ArtifactRegistry.Count > 0;
+            bool hasArtifacts = !_ignoreArtifactProtection && ArtifactRegistry.Count > 0;
 
             for (int j = j0; j <= j1; j++)
             for (int i = i0; i <= i1; i++)
@@ -635,20 +636,44 @@ namespace SanXingDui.Dig
 
                 if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
 
-                // 文物保护：这一格下面有文物的话，最深只能削到它的保护高度，
-                // 铲子因此永远碰不到文物本体，只会把浮土露出来。
+                // 文物保护：这一格下面有文物的话，最深只能削到它的保护高度。
+                //
+                // 为什么要取「格子范围内最低的保护高度」而不是格子中心的值
+                //   土层网格是 5cm 一格，文物表面是连续曲面。
+                //   如果只按格子中心取一个保护值，土层三角形会横跨两个格子，
+                //   在文物曲面向下弯的地方，土面平面就会比文物表面高出一块 ——
+                //   视觉上就是「文物上盖着一层土，怎么都清不掉」。
+                //   取格子覆盖范围内的最小值，保证土面永远不高于文物表面，
+                //   代价是文物边缘会被多挖掉一点，看起来像器物嵌在土里，反而更自然。
                 float cellFloor = floorY;
                 if (hasArtifacts)
                 {
-                    Vector3 cellWorld = new Vector3(_origin.x + i * _cell, 0f, _origin.z + j * _cell);
-                    if (ArtifactRegistry.TryGetProtectFloor(cellWorld, out float protectY, out var art))
+                    float cx = _origin.x + i * _cell;
+                    float cz = _origin.z + j * _cell;
+
+                    float h2 = _cell * 0.5f;
+                    bool anyCover = false;
+                    float minProtect = float.PositiveInfinity;
+
+                    // 中心 + 四角，共 5 个采样点
+                    for (int s = 0; s < 5; s++)
                     {
-                        if (floorY < protectY)
+                        float ox = (s == 1) ? -h2 : (s == 2) ? h2 : 0f;
+                        float oz = (s == 3) ? -h2 : (s == 4) ? h2 : 0f;
+                        Vector3 sp = new Vector3(cx + ox, 0f, cz + oz);
+
+                        if (ArtifactRegistry.TryGetProtectFloor(sp, out float pY, out var art))
                         {
-                            cellFloor = protectY;
-                            LastScoopBlockedByArtifact = true;
+                            anyCover = true;
+                            if (pY < minProtect) minProtect = pY;
                             LastScoopArtifact = art;
                         }
+                    }
+
+                    if (anyCover && floorY < minProtect)
+                    {
+                        cellFloor = minProtect;
+                        LastScoopBlockedByArtifact = true;
                     }
                 }
 
@@ -682,6 +707,21 @@ namespace SanXingDui.Dig
             }
 
             return removed;
+        }
+
+        /// <summary>
+        /// 与 ScoopArea 相同，但忽略文物保护。
+        ///
+        /// 用途：文物刷完浮土后，需要把它周围清空到器物底部以下。
+        /// 这时候文物自己就是被清理对象，不能再用它自己的保护高度挡着。
+        /// </summary>
+        public float ScoopAreaIgnoringArtifacts(Vector3 worldCenterXZ, Vector2 size,
+                                               float yawDegrees, float cutFloorY)
+        {
+            bool prev = _ignoreArtifactProtection;
+            _ignoreArtifactProtection = true;
+            try { return ScoopArea(worldCenterXZ, size, yawDegrees, cutFloorY); }
+            finally { _ignoreArtifactProtection = prev; }
         }
 
         // ---------- 挖掘 ----------
