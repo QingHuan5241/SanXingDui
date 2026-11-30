@@ -295,40 +295,33 @@ namespace SanXingDui.Dig
             return go.transform;
         }
 
+        /// <summary>
+        /// 标尺网格：不再铺成一张悬空的平面，而是交给 SoilGridOverlay
+        /// 按土层高度逐点采样，挖出坑以后网格会跟着凹下去、贴着土面。
+        /// </summary>
         void CreateGridLines(float yLocal)
         {
             var root = new GameObject("GridLines");
             root.transform.SetParent(transform, false);
             _generated.Add(root);
 
-            var shader = Shader.Find("Sprites/Default");
-            if (shader == null) shader = Shader.Find("Unlit/Color");
-            var mat = new Material(shader) { color = gridColor };
+            var overlay = root.AddComponent<SoilGridOverlay>();
+            overlay.digSize = digSize;
+            overlay.gridStep = gridStep;
+            overlay.color = gridColor;
+            overlay.heightOffset = 0.004f;
 
-            for (float z = 0f; z <= digSize + 0.001f; z += gridStep)
-                AddLine(root.transform, new Vector3(0f, yLocal, z),
-                        new Vector3(digSize, yLocal, z), mat);
+            // 采样间距跟着网格间距走：0.5m 一格 -> 每 5cm 一个折点
+            overlay.sampleStep = Mathf.Clamp(gridStep * 0.1f, 0.02f, 0.10f);
 
-            for (float x = 0f; x <= digSize + 0.001f; x += gridStep)
-                AddLine(root.transform, new Vector3(x, yLocal, 0f),
-                        new Vector3(x, yLocal, digSize), mat);
-        }
+            // 场景里的土层（SoilLayer_Top 是手动挂的，不在生成范围内）
+            var soil = Object.FindObjectOfType<SoilLayer>();
+            overlay.soilLayer = soil;
 
-        void AddLine(Transform parent, Vector3 a, Vector3 b, Material mat)
-        {
-            var go = new GameObject("GridLine");
-            go.transform.SetParent(parent, false);
-            var lr = go.AddComponent<LineRenderer>();
-            lr.material = mat;
-            lr.useWorldSpace = false;
-            lr.positionCount = 2;
-            lr.SetPosition(0, a);
-            lr.SetPosition(1, b);
-            lr.startWidth = 0.008f;
-            lr.endWidth = 0.008f;
-            lr.numCapVertices = 0;
-            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            lr.receiveShadows = false;
+            if (soil == null)
+                Debug.LogWarning("[TrenchGenerator] 没找到 SoilLayer，标尺网格将保持平面");
+
+            overlay.Build();
         }
 
         /// <summary>按实际启用的渲染管线挑 shader，避免 HDRP 包在非 HDRP 工程里导致品红。</summary>

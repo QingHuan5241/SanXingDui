@@ -104,6 +104,12 @@ namespace SanXingDui.Dig
         float _cell;            // 格子边长
 
         bool _dirtyVerts;
+
+        /// <summary>
+        /// 土面版本号。每次高度场被改动就 +1。
+        /// 外部（比如标尺网格）可以只比较这个数，没变就不用重建，避免每帧白算。
+        /// </summary>
+        public int Version { get; private set; }
         bool _dirtyTris;
         bool _colliderDirty;
         float _lastColliderRebuild;
@@ -636,6 +642,7 @@ namespace SanXingDui.Dig
             if (removed <= 0f) return 0f;
 
             _dirtyVerts = true;
+            Version++;
             if (anyCleared) _dirtyTris = true;
             else _colliderDirty = true;
 
@@ -700,6 +707,7 @@ namespace SanXingDui.Dig
             }
 
             _dirtyVerts = true;
+            Version++;
             if (anyCleared) _dirtyTris = true;
             else _colliderDirty = true;
 
@@ -786,6 +794,7 @@ namespace SanXingDui.Dig
             }
 
             _dirtyVerts = true;
+            Version++;
             if (anyCleared) _dirtyTris = true;
             else _colliderDirty = true;
 
