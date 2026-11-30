@@ -23,7 +23,12 @@ namespace SanXingDui.Dig
     [ExecuteAlways]
     public class ShovelBlade : MonoBehaviour
     {
-        [Header("铲面几何（决定铲多大一块）")]
+        [Header("铲面锚点（推荐）")]
+        [Tooltip("把铲头模型（ShovelHead）拖进来。指定后铲面的位置、尺寸、朝向全部跟随它，" +
+                 "做到「看到哪就削到哪」。留空则用下面的 bladeSize / bladeOffset 手动配置")]
+        public Transform bladeAnchor;
+
+        [Header("铲面几何（未指定锚点时才生效）")]
         [Tooltip("铲面尺寸：宽 × 深（米）。长铲约 0.30×0.26，小铲约 0.14×0.12")]
         public Vector2 bladeSize = new Vector2(0.30f, 0.26f);
 
@@ -85,11 +90,31 @@ namespace SanXingDui.Dig
         public System.Action<Vector3> OnBlocked;
 
         // ---------- 铲面的世界参数 ----------
+
+        /// <summary>
+        /// 铲面实际尺寸（宽 × 深，米）。
+        ///
+        /// 指定了 bladeAnchor 时，直接读锚点的世界缩放：
+        ///   锚点通常是 ShovelHead 这个扁立方体，scale = (0.30, 0.015, 0.26)，
+        ///   所以宽度 = |scale.x|，深度 = |scale.z|。
+        /// 这样模型一改大小，判定面自动跟着变，不需要两处手动同步。
+        /// </summary>
+        public Vector2 EffectiveBladeSize
+        {
+            get
+            {
+                if (bladeAnchor == null) return bladeSize;
+                Vector3 s = bladeAnchor.lossyScale;
+                return new Vector2(Mathf.Abs(s.x), Mathf.Abs(s.z));
+            }
+        }
+
         /// <summary>铲面中心的世界坐标（含高度）。</summary>
         public Vector3 BladeWorldCenter
         {
             get
             {
+                if (bladeAnchor != null) return bladeAnchor.position;
                 Vector3 local = bladeOffset;
                 return transform.TransformPoint(local);
             }
@@ -100,6 +125,16 @@ namespace SanXingDui.Dig
         {
             get
             {
+                if (bladeAnchor != null)
+                {
+                    // 锚点可能带俯仰/横滚，压平到水平面再归一化，
+                    // 这样「正面」始终是一个水平方向，符合削土平面的需要
+                    Vector3 f = bladeAnchor.forward;
+                    f.y = 0f;
+                    if (f.sqrMagnitude > 1e-6f) return f.normalized;
+                    return transform.forward;
+                }
+
                 Quaternion q = transform.rotation * Quaternion.Euler(bladeEulerOffset);
                 return q * Vector3.forward;
             }
@@ -212,7 +247,8 @@ namespace SanXingDui.Dig
             //
             //    注意用「铲面范围内最高土面」而不是中心点：
             //      铲面边缘可能还压着没挖的土，只查中心会误判成已挖平。
-            float surfaceY = soil.GetMaxHeightInArea(centerXZ, bladeSize, BladeYawDegrees);
+            Vector2 effSize = EffectiveBladeSize;
+            float surfaceY = soil.GetMaxHeightInArea(centerXZ, effSize, BladeYawDegrees);
             float bladeBottom = BladeBottomY;
 
             if (bladeBottom >= surfaceY) return;   // 刀口没入土，削不到
@@ -224,7 +260,7 @@ namespace SanXingDui.Dig
             if (targetFloor >= surfaceY) return;   // 无土可削
 
             // ⑥ 整片削平
-            float removed = soil.ScoopArea(centerXZ, bladeSize, BladeYawDegrees, targetFloor);
+            float removed = soil.ScoopArea(centerXZ, effSize, BladeYawDegrees, targetFloor);
             if (removed <= 0f) return;
 
             LastHitPoint = centerXZ;
@@ -256,8 +292,9 @@ namespace SanXingDui.Dig
 
             // ① 先在铲面覆盖区域内采样（中心 + 四角），找到就直接用
             Quaternion rot = Quaternion.Euler(0f, BladeYawDegrees, 0f);
-            float hw = bladeSize.x * 0.5f;
-            float hd = bladeSize.y * 0.5f;
+            Vector2 effSize = EffectiveBladeSize;
+            float hw = effSize.x * 0.5f;
+            float hd = effSize.y * 0.5f;
 
             Vector2[] samples =
             {
@@ -290,24 +327,33 @@ namespace SanXingDui.Dig
         void DrawBladeGizmo(Vector3 center, Color c)
         {
             var saved = Gizmos.matrix;
-            Quaternion q = transform.rotation * Quaternion.Euler(bladeEulerOffset);
+            Quaternion q = Quaternion.Euler(0f, BladeYawDegrees, 0f);
             Gizmos.matrix = Matrix4x4.TRS(center, q, Vector3.one);
             Gizmos.color = c;
-            Gizmos.DrawWireCube(Vector3.zero, new Vector3(bladeSize.x, 0.01f, bladeSize.y));
+            Vector2 gs = EffectiveBladeSize;
+            Gizmos.DrawWireCube(Vector3.zero, new Vector3(gs.x, 0.01f, gs.y));
             Gizmos.matrix = saved;
         }
 
         void OnDrawGizmosSelected()
         {
             Vector3 center = BladeWorldCenter;
-            Quaternion q = transform.rotation * Quaternion.Euler(bladeEulerOffset);
+            Quaternion q = Quaternion.Euler(0f, BladeYawDegrees, 0f);
 
             // 铲面
             var saved = Gizmos.matrix;
             Gizmos.matrix = Matrix4x4.TRS(center, q, Vector3.one);
             Gizmos.color = new Color(0.2f, 1f, 0.4f, 0.8f);
-            Gizmos.DrawWireCube(Vector3.zero, new Vector3(bladeSize.x, 0.01f, bladeSize.y));
+            Vector2 gs = EffectiveBladeSize;
+            Gizmos.DrawWireCube(Vector3.zero, new Vector3(gs.x, 0.01f, gs.y));
             Gizmos.matrix = saved;
+
+            // 锚点连到控制器的辅助线，方便看清铲面挂在哪
+            if (bladeAnchor != null)
+            {
+                Gizmos.color = new Color(0.5f, 0.5f, 1f, 0.6f);
+                Gizmos.DrawLine(transform.position, center);
+            }
 
             // 法线（正面朝向）
             Gizmos.color = Color.cyan;
