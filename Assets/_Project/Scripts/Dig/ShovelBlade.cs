@@ -40,7 +40,7 @@ namespace SanXingDui.Dig
 
         [Header("判定")]
         [Tooltip("允许的最大夹角（度）。手的方向偏离法线超过这个角度就不铲")]
-        [Range(0f, 89f)] public float maxAngle = 10f;
+        [Range(0f, 89f)] public float maxAngle = 15f;
 
         [Tooltip("背面容忍度：点积小于这个值就当作铲到反面。0 表示严格区分正反")]
         [Range(-1f, 0.5f)] public float frontThreshold = 0f;
