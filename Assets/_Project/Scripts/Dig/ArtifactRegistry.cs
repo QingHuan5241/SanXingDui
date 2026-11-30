@@ -54,7 +54,9 @@ namespace SanXingDui.Dig
                 if (a == null || !a.isActiveAndEnabled) continue;
                 if (!a.CoversXZ(worldPoint)) continue;
 
-                float y = a.ProtectFloorY;
+                // 用「该点对应的曲面高度」而不是整件的单一平面高度，
+                // 否则文物四周的土会被削成一整块平板，把凸起的文物盖住。
+                float y = a.ProtectFloorYAt(worldPoint);
                 if (!found || y > protectY)
                 {
                     protectY = y;

@@ -72,6 +72,7 @@ namespace SanXingDui.Dig
         float _topY;            // 文物顶面世界高度
         float _protectY;        // 当前允许削到的最低高度
         float _halfX, _halfZ;   // XZ 覆盖半径（世界）
+        float _halfY;           // 竖直半轴（世界），用于逐点算保护高度
         bool _geometryReady;
         string _signature;
 
@@ -205,12 +206,14 @@ namespace SanXingDui.Dig
                 _topY = b.max.y;
                 _halfX = Mathf.Max(0.01f, b.extents.x);
                 _halfZ = Mathf.Max(0.01f, b.extents.z);
+                _halfY = Mathf.Max(0.005f, b.extents.y);
             }
             else
             {
                 _topY = transform.position.y + shapeRadius.y;
                 _halfX = Mathf.Max(0.01f, shapeRadius.x);
                 _halfZ = Mathf.Max(0.01f, shapeRadius.z);
+                _halfY = Mathf.Max(0.005f, shapeRadius.y);
             }
 
             _protectY = OverburdenCleared ? _topY : _topY + overburdenThickness;
@@ -229,6 +232,45 @@ namespace SanXingDui.Dig
             float nx = local.x / ax;
             float nz = local.z / az;
             return nx * nx + nz * nz <= 1f;
+        }
+
+        /// <summary>
+        /// 该世界点上方「允许削到的最低高度」，跟着文物曲面走。
+        ///
+        /// 为什么不能用单一平面高度
+        ///   文物是个凸起的块，如果保护高度只取「最高点」这一个值，
+        ///   那么整个文物覆盖范围内土层都会被削成同一个平面，
+        ///   结果就是文物顶面刚好和土面齐平 —— 看起来土把文物埋住了，
+        ///   而且铲子再也挖不动（已经到保护高度）。
+        ///
+        ///   改成逐点计算椭球上表面高度后，土会被削成贴合文物的穹顶形，
+        ///   文物自然从土里「鼓」出来，边缘的土也能继续往下挖。
+        /// </summary>
+        public float ProtectFloorYAt(Vector3 worldPoint)
+        {
+            if (Extracted) return float.NegativeInfinity;
+
+            Vector3 local = transform.InverseTransformPoint(worldPoint);
+
+            float ax = _halfX * 1.05f;
+            float az = _halfZ * 1.05f;
+            if (ax <= 0f || az <= 0f) return float.NegativeInfinity;
+
+            float nx = local.x / ax;
+            float nz = local.z / az;
+            float d = nx * nx + nz * nz;
+            if (d > 1f) return float.NegativeInfinity;
+
+            // 椭球上表面：中心高度 + 竖直半轴 * sqrt(1 - 归一化水平距离²)
+            // 用实际渲染包围盒的高度，才能和看到的模型对上
+            float vy = transform.position.y;
+            float ry = _halfY > 0.001f ? _halfY : shapeRadius.y;
+            float dome = Mathf.Sqrt(Mathf.Max(0f, 1f - d)) * ry;
+
+            float top = vy + dome;
+
+            // 浮土还在的话，整体再抬高一层
+            return OverburdenCleared ? top : top + overburdenThickness;
         }
 
         // ---------- 交互 ----------

@@ -107,8 +107,8 @@ namespace SanXingDui.Dig
                 // 刷头要落在文物覆盖范围（外扩一点，容错）
                 if (!a.CoversXZ(tip)) continue;
 
-                // 还要在高度上够得着：刷头不能比浮土高太多
-                float dy = tip.y - a.ProtectFloorY;
+                // 还要在高度上够得着：用该点对应的曲面高度判断
+                float dy = tip.y - a.ProtectFloorYAt(tip);
                 if (dy > 0.15f || dy < -0.12f) continue;
 
                 float d = Vector3.Distance(new Vector3(tip.x, 0f, tip.z),
@@ -136,6 +136,10 @@ namespace SanXingDui.Dig
                 best.ClearOverburden();
                 _progress.Remove(best);
                 CurrentProgress = 0f;
+
+                // 清完也给反馈：复用文物发现那套提示面板，避免玩家不知道刷成功了
+                ArtifactFeedback.ShowClearedTip(best);
+
                 OnArtifactCleared?.Invoke(best);
             }
 

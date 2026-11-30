@@ -33,11 +33,15 @@ namespace SanXingDui.Dig
         public float tipDuration = 2.6f;
 
         [Tooltip("副标题字号。主标题固定 76，副标题用这个值缩小一档")]
-        public int subtitleFontSize = 30;
+        public int subtitleFontSize = 26;
 
         [Header("文字")]
         public string tipFormat = "发现文物：{0}";
         public string tipSubtitle = "此处土层已受保护，请改用小工具清理";
+
+        [Tooltip("浮土清理完成时的提示")]
+        public string clearedTipFormat = "已清理：{0}";
+        public string clearedTipSubtitle = "浮土已清除，可以继续清理文物表面";
 
         [Header("高亮")]
         [Tooltip("碰到文物时把它提亮一点，方便玩家看到")]
@@ -113,6 +117,31 @@ namespace SanXingDui.Dig
             }
         }
 
+        /// <summary>
+        /// 浮土被刷干净时的提示。由 BrushTool 调用。
+        /// 用不同文案区分「刚发现」和「已清理干净」两种状态。
+        /// </summary>
+        public static void ShowClearedTip(Artifact artifact)
+        {
+            if (artifact == null) return;
+
+            var all = Resources.FindObjectsOfTypeAll<ArtifactFeedback>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                var fb = all[i];
+                if (fb == null) continue;
+                if (fb.gameObject.scene.name == null) continue;
+                fb.HandleCleared(artifact);
+            }
+        }
+
+        void HandleCleared(Artifact artifact)
+        {
+            ShowTipText(clearedTipFormat, clearedTipSubtitle, artifact.displayName);
+            DoHaptic();
+            PlayDiscoverSound(artifact.transform.position);
+        }
+
         void Update()
         {
             // 整个提示面板到时隐藏
@@ -148,11 +177,17 @@ namespace SanXingDui.Dig
         // ---------- 提示 ----------
         void ShowTip(string artifactName)
         {
+            ShowTipText(tipFormat, tipSubtitle, artifactName);
+        }
+
+        /// <summary>统一的提示展示入口，发现和清理完成共用。</summary>
+        void ShowTipText(string format, string subtitle, string artifactName)
+        {
             if (tipText == null) return;
 
             // 主标题用大字号，副标题用 <size> 缩小一档
-            tipText.text = string.Format(tipFormat, artifactName) +
-                           "\n<size=" + subtitleFontSize + ">" + tipSubtitle + "</size>";
+            tipText.text = string.Format(format, artifactName) +
+                           "\n<size=" + subtitleFontSize + ">" + subtitle + "</size>";
 
             // 面板根就是 TipBackground 所在的物体（不是 canvas）
             if (_tipRoot == null && tipBackground != null) _tipRoot = tipBackground.gameObject;
@@ -253,9 +288,10 @@ namespace SanXingDui.Dig
 
                 // 整体放在视野下方，不挡视线中心。
                 // 0.0006 的缩放让 1 像素约等于 0.6mm，大字号在 0.7m 处正好占视场一角。
-                canvas.transform.localPosition = new Vector3(0f, -0.05f, 0.75f);
+                // 放到视野左前方，不挡视线中心（像游戏里的任务栏）
+                canvas.transform.localPosition = new Vector3(-0.25f, -0.06f, 0.72f);
                 canvas.transform.localRotation = Quaternion.identity;
-                canvas.transform.localScale = Vector3.one * 0.0012f;
+                canvas.transform.localScale = Vector3.one * 0.0010f;
             }
 
             if (tipText != null) return;
@@ -269,7 +305,7 @@ namespace SanXingDui.Dig
             tipBackground.raycastTarget = false;
 
             var bgRt = tipBackground.rectTransform;
-            bgRt.sizeDelta = new Vector2(600f, 180f);
+            bgRt.sizeDelta = new Vector2(500f, 150f);
             bgRt.anchoredPosition = Vector2.zero;
 
             // ---- 左边一条强调色 ----
@@ -279,8 +315,8 @@ namespace SanXingDui.Dig
             bar.color = new Color(0.95f, 0.72f, 0.30f, 0.95f);
             bar.raycastTarget = false;
             var barRt = bar.rectTransform;
-            barRt.sizeDelta = new Vector2(8f, 180f);
-            barRt.anchoredPosition = new Vector2(-296f, 0f);
+            barRt.sizeDelta = new Vector2(7f, 150f);
+            barRt.anchoredPosition = new Vector2(-246f, 0f);
 
             // ---- 主文字 ----
             var go = new GameObject("TipText");
@@ -289,9 +325,9 @@ namespace SanXingDui.Dig
             tipText = go.AddComponent<Text>();
             tipText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (tipText.font == null) tipText.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            tipText.fontSize = 46;                       // 大字号，VR 里看得清
+            tipText.fontSize = 40;                       // 大字号，VR 里看得清
             tipText.fontStyle = FontStyle.Bold;
-            tipText.alignment = TextAnchor.MiddleCenter;
+            tipText.alignment = TextAnchor.MiddleLeft;
             tipText.color = new Color(1f, 0.93f, 0.70f);
             tipText.horizontalOverflow = HorizontalWrapMode.Overflow;
             tipText.verticalOverflow = VerticalWrapMode.Overflow;
@@ -301,8 +337,8 @@ namespace SanXingDui.Dig
             tipText.text = "";
 
             var rt = tipText.rectTransform;
-            rt.sizeDelta = new Vector2(560f, 160f);
-            rt.anchoredPosition = new Vector2(0f, 0f);
+            rt.sizeDelta = new Vector2(460f, 130f);
+            rt.anchoredPosition = new Vector2(6f, 0f);
 
             // ---- 整个面板初始隐藏 ----
             _tipRoot = bgGo;
