@@ -345,6 +345,7 @@ namespace SanXingDui.Dig
             {
                 LastTouchedArtifact = soil.LastScoopArtifact;
                 OnTouchedArtifact?.Invoke(soil.LastScoopArtifact, centerXZ);
+                ArtifactFeedback.Dispatch(soil.LastScoopArtifact, centerXZ);
             }
 
             if (removed <= 0f) return;
