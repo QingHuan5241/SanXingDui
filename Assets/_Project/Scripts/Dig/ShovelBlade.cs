@@ -40,7 +40,7 @@ namespace SanXingDui.Dig
 
         [Header("判定")]
         [Tooltip("允许的最大夹角（度）。手的方向偏离法线超过这个角度就不铲")]
-        [Range(0f, 89f)] public float maxAngle = 30f;
+        [Range(0f, 89f)] public float maxAngle = 10f;
 
         [Tooltip("背面容忍度：点积小于这个值就当作铲到反面。0 表示严格区分正反")]
         [Range(-1f, 0.5f)] public float frontThreshold = 0f;
@@ -92,12 +92,12 @@ namespace SanXingDui.Dig
         // ---------- 铲面的世界参数 ----------
 
         /// <summary>
-        /// 铲面实际尺寸（宽 × 深，米）。
+        /// 铲面实际尺寸（宽 × 深，米）—— 沿铲面自身两条边量，不是投影。
         ///
-        /// 指定了 bladeAnchor 时，直接读锚点的世界缩放：
+        /// 指定了 bladeAnchor 时直接读锚点的世界缩放：
         ///   锚点通常是 ShovelHead 这个扁立方体，scale = (0.30, 0.015, 0.26)，
-        ///   所以宽度 = |scale.x|，深度 = |scale.z|。
-        /// 这样模型一改大小，判定面自动跟着变，不需要两处手动同步。
+        ///   Y 是最薄的那一轴，也就是铲面的「厚度」，所以面内的两条边是 X 和 Z。
+        /// 模型一改大小，这里自动跟着变，不需要两处手动同步。
         /// </summary>
         public Vector2 EffectiveBladeSize
         {
@@ -120,23 +120,74 @@ namespace SanXingDui.Dig
             }
         }
 
-        /// <summary>铲面法线（正面朝向）的世界方向。</summary>
+        /// <summary>
+        /// 铲面法线（正面朝向）的世界方向 —— 垂直于铲面。
+        ///
+        /// 扁立方体的最薄轴是局部 Y，所以它的面法线就是 transform.up。
+        /// 一个平板有两个面，取「朝控制器前方」的那一面作为正面，
+        /// 这样玩家往前推时推的是铲子的正面，而不是背面。
+        /// </summary>
         public Vector3 BladeWorldNormal
         {
             get
             {
                 if (bladeAnchor != null)
                 {
-                    // 锚点可能带俯仰/横滚，压平到水平面再归一化，
-                    // 这样「正面」始终是一个水平方向，符合削土平面的需要
-                    Vector3 f = bladeAnchor.forward;
-                    f.y = 0f;
-                    if (f.sqrMagnitude > 1e-6f) return f.normalized;
-                    return transform.forward;
+                    Vector3 n = bladeAnchor.up;
+                    if (Vector3.Dot(n, transform.forward) < 0f) n = -n;
+                    return n.normalized;
                 }
 
                 Quaternion q = transform.rotation * Quaternion.Euler(bladeEulerOffset);
                 return q * Vector3.forward;
+            }
+        }
+
+        /// <summary>
+        /// 铲面的水平推进方向（法线在 XZ 平面上的投影，归一化）。
+        ///
+        /// 为什么方向判定用它而不是完整法线：
+        ///   铲面是斜的（画面里约 65°），法线会朝斜上方。
+        ///   而手柄的实际移动基本是水平的，若拿水平位移去比斜法线，
+        ///   光是「笔直往前推」就已经差了 20 多度，10° 的容差永远过不了。
+        ///   玩家真正在控制的是「往哪个方向扫」，所以取水平投影来判定。
+        /// 法线本身仍然垂直于铲面，用于显示和取「正面」。
+        /// </summary>
+        public Vector3 BladeHeadingXZ
+        {
+            get
+            {
+                Vector3 n = BladeWorldNormal;
+                n.y = 0f;
+                if (n.sqrMagnitude > 1e-6f) return n.normalized;
+
+                Vector3 f = transform.forward;
+                f.y = 0f;
+                return f.sqrMagnitude > 1e-6f ? f.normalized : Vector3.forward;
+            }
+        }
+
+        /// <summary>
+        /// 铲面在 XZ 平面上的覆盖尺寸（用于土层的高度场切削）。
+        ///
+        /// 铲面倾斜时，它在水平面上的投影会变小：
+        ///   宽度方向几乎不受影响（0.30），
+        ///   深度方向会按倾角缩短（0.26 → 约 0.11）。
+        /// 这样「看到多大就削多大」，不会比视觉上的铲面还宽。
+        /// </summary>
+        public Vector2 EffectiveFootprintSize
+        {
+            get
+            {
+                if (bladeAnchor == null) return bladeSize;
+
+                Vector3 sx = bladeAnchor.right * bladeAnchor.lossyScale.x;
+                Vector3 sz = bladeAnchor.forward * bladeAnchor.lossyScale.z;
+
+                float w = new Vector2(sx.x, sx.z).magnitude;
+                float d = new Vector2(sz.x, sz.z).magnitude;
+
+                return new Vector2(Mathf.Max(0.01f, w), Mathf.Max(0.01f, d));
             }
         }
 
@@ -145,15 +196,32 @@ namespace SanXingDui.Dig
         {
             get
             {
-                Vector3 n = BladeWorldNormal;
-                n.y = 0f;
-                if (n.sqrMagnitude < 1e-6f) return transform.eulerAngles.y;
-                return Mathf.Atan2(n.x, n.z) * Mathf.Rad2Deg;
+                Vector3 h = BladeHeadingXZ;
+                return Mathf.Atan2(h.x, h.z) * Mathf.Rad2Deg;
             }
         }
 
-        /// <summary>铲面下沿的世界高度。</summary>
-        public float BladeBottomY => BladeWorldCenter.y;
+        /// <summary>
+        /// 铲面最低点（刀口）的世界高度。
+        /// 铲面倾斜时最低点是四个角之一，不是中心，所以取四角的最小 Y。
+        /// </summary>
+        public float BladeBottomY
+        {
+            get
+            {
+                if (bladeAnchor == null) return BladeWorldCenter.y;
+
+                Vector3 c = bladeAnchor.position;
+                Vector3 rx = bladeAnchor.right * (bladeAnchor.lossyScale.x * 0.5f);
+                Vector3 rz = bladeAnchor.forward * (bladeAnchor.lossyScale.z * 0.5f);
+
+                float m = (c + rx + rz).y;
+                m = Mathf.Min(m, (c + rx - rz).y);
+                m = Mathf.Min(m, (c - rx + rz).y);
+                m = Mathf.Min(m, (c - rx - rz).y);
+                return m;
+            }
+        }
 
         void Awake()
         {
@@ -202,11 +270,13 @@ namespace SanXingDui.Dig
             // ① 必须移动
             if (move < minMove) return;
 
-            Vector3 moveDir = moveVec / move;
+            // ② 方向判定：手柄的「水平移动方向」必须对准铲面的水平正面方向，
+            //    夹角不超过 maxAngle。反向推、侧向推都不铲。
+            Vector3 moveXZ = new Vector3(moveVec.x, 0f, moveVec.z);
+            Vector3 heading = BladeHeadingXZ;
+            Vector3 gateDir = moveXZ.sqrMagnitude > 1e-10f ? moveXZ.normalized : moveVec / move;
 
-            // ② 方向判定：移动方向必须在铲面法线的正面一侧，且夹角不超过 maxAngle
-            Vector3 normal = BladeWorldNormal;
-            float dot = Vector3.Dot(moveDir, normal);
+            float dot = Vector3.Dot(gateDir, heading);
             LastDot = dot;
 
             if (dot < frontThreshold) return;                       // 反面 / 侧向
@@ -247,8 +317,8 @@ namespace SanXingDui.Dig
             //
             //    注意用「铲面范围内最高土面」而不是中心点：
             //      铲面边缘可能还压着没挖的土，只查中心会误判成已挖平。
-            Vector2 effSize = EffectiveBladeSize;
-            float surfaceY = soil.GetMaxHeightInArea(centerXZ, effSize, BladeYawDegrees);
+            Vector2 footprint = EffectiveFootprintSize;
+            float surfaceY = soil.GetMaxHeightInArea(centerXZ, footprint, BladeYawDegrees);
             float bladeBottom = BladeBottomY;
 
             if (bladeBottom >= surfaceY) return;   // 刀口没入土，削不到
@@ -260,7 +330,7 @@ namespace SanXingDui.Dig
             if (targetFloor >= surfaceY) return;   // 无土可削
 
             // ⑥ 整片削平
-            float removed = soil.ScoopArea(centerXZ, effSize, BladeYawDegrees, targetFloor);
+            float removed = soil.ScoopArea(centerXZ, footprint, BladeYawDegrees, targetFloor);
             if (removed <= 0f) return;
 
             LastHitPoint = centerXZ;
@@ -292,9 +362,9 @@ namespace SanXingDui.Dig
 
             // ① 先在铲面覆盖区域内采样（中心 + 四角），找到就直接用
             Quaternion rot = Quaternion.Euler(0f, BladeYawDegrees, 0f);
-            Vector2 effSize = EffectiveBladeSize;
-            float hw = effSize.x * 0.5f;
-            float hd = effSize.y * 0.5f;
+            Vector2 footprint = EffectiveFootprintSize;
+            float hw = footprint.x * 0.5f;
+            float hd = footprint.y * 0.5f;
 
             Vector2[] samples =
             {
@@ -324,28 +394,40 @@ namespace SanXingDui.Dig
             return false;
         }
 
+        /// <summary>
+        /// 铲面在场景里画出来的姿态。
+        /// 有锚点就用锚点的完整旋转（含俯仰/横滚），判定面和铲头看起来完全重合；
+        /// 没锚点时才退回水平面。
+        /// </summary>
+        Quaternion BladeGizmoRotation
+        {
+            get
+            {
+                if (bladeAnchor != null) return bladeAnchor.rotation;
+                return Quaternion.Euler(0f, BladeYawDegrees, 0f);
+            }
+        }
+
         void DrawBladeGizmo(Vector3 center, Color c)
         {
             var saved = Gizmos.matrix;
-            Quaternion q = Quaternion.Euler(0f, BladeYawDegrees, 0f);
-            Gizmos.matrix = Matrix4x4.TRS(center, q, Vector3.one);
+            Gizmos.matrix = Matrix4x4.TRS(center, BladeGizmoRotation, Vector3.one);
             Gizmos.color = c;
             Vector2 gs = EffectiveBladeSize;
-            Gizmos.DrawWireCube(Vector3.zero, new Vector3(gs.x, 0.01f, gs.y));
+            Gizmos.DrawWireCube(Vector3.zero, new Vector3(gs.x, 0.005f, gs.y));
             Gizmos.matrix = saved;
         }
 
         void OnDrawGizmosSelected()
         {
             Vector3 center = BladeWorldCenter;
-            Quaternion q = Quaternion.Euler(0f, BladeYawDegrees, 0f);
 
-            // 铲面
+            // 铲面（和铲头完全重合）
             var saved = Gizmos.matrix;
-            Gizmos.matrix = Matrix4x4.TRS(center, q, Vector3.one);
+            Gizmos.matrix = Matrix4x4.TRS(center, BladeGizmoRotation, Vector3.one);
             Gizmos.color = new Color(0.2f, 1f, 0.4f, 0.8f);
             Vector2 gs = EffectiveBladeSize;
-            Gizmos.DrawWireCube(Vector3.zero, new Vector3(gs.x, 0.01f, gs.y));
+            Gizmos.DrawWireCube(Vector3.zero, new Vector3(gs.x, 0.005f, gs.y));
             Gizmos.matrix = saved;
 
             // 锚点连到控制器的辅助线，方便看清铲面挂在哪
@@ -355,21 +437,19 @@ namespace SanXingDui.Dig
                 Gizmos.DrawLine(transform.position, center);
             }
 
-            // 法线（正面朝向）
+            // 法线：垂直于铲面
             Gizmos.color = Color.cyan;
             Gizmos.DrawRay(center, BladeWorldNormal * 0.25f);
 
-            // 允许的角度锥
+            // 水平推进方向（真正参与角度判定的方向）
+            Gizmos.color = new Color(1f, 0.4f, 0.9f);
+            Gizmos.DrawRay(new Vector3(center.x, 0.01f, center.z), BladeHeadingXZ * 0.30f);
+
+            // 允许的角度锥（绕竖直轴，作用在水平推进方向上）
             Gizmos.color = new Color(1f, 0.8f, 0f, 0.5f);
-            Vector3 n = BladeWorldNormal;
-            Vector3 right = Vector3.Cross(Vector3.up, n).normalized;
-            if (right.sqrMagnitude > 0.001f)
-            {
-                Quaternion r1 = Quaternion.AngleAxis(maxAngle, right);
-                Quaternion r2 = Quaternion.AngleAxis(-maxAngle, right);
-                Gizmos.DrawRay(center, r1 * n * 0.25f);
-                Gizmos.DrawRay(center, r2 * n * 0.25f);
-            }
+            Vector3 h = BladeHeadingXZ;
+            Gizmos.DrawRay(center, Quaternion.AngleAxis(maxAngle, Vector3.up) * h * 0.25f);
+            Gizmos.DrawRay(center, Quaternion.AngleAxis(-maxAngle, Vector3.up) * h * 0.25f);
         }
     }
 }
