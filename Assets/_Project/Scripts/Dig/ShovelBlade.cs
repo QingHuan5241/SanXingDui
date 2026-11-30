@@ -86,8 +86,14 @@ namespace SanXingDui.Dig
         /// <summary>本帧铲面朝向与移动方向的点积，调试用。</summary>
         public float LastDot { get; private set; }
 
+        /// <summary>最近一次碰到的文物（没碰到则为 null）。</summary>
+        public Artifact LastTouchedArtifact { get; private set; }
+
         public System.Action<Vector3, float> OnScooped;
         public System.Action<Vector3> OnBlocked;
+
+        /// <summary>铲到文物保护范围时触发（参数：被碰到的文物、接触点）。</summary>
+        public System.Action<Artifact, Vector3> OnTouchedArtifact;
 
         // ---------- 铲面的世界参数 ----------
 
@@ -242,6 +248,7 @@ namespace SanXingDui.Dig
 
             LastFrameDug = false;
             LastFrameVolume = 0f;
+            LastTouchedArtifact = null;
 
             Process(tip);
 
@@ -331,6 +338,15 @@ namespace SanXingDui.Dig
 
             // ⑥ 整片削平
             float removed = soil.ScoopArea(centerXZ, footprint, BladeYawDegrees, targetFloor);
+
+            // 碰到文物：即使这一下没削掉土（已经削到保护高度了）也要上报，
+            // 否则玩家会以为「铲不动了」却不知道是撞到了东西。
+            if (soil.LastScoopBlockedByArtifact && soil.LastScoopArtifact != null)
+            {
+                LastTouchedArtifact = soil.LastScoopArtifact;
+                OnTouchedArtifact?.Invoke(soil.LastScoopArtifact, centerXZ);
+            }
+
             if (removed <= 0f) return;
 
             LastHitPoint = centerXZ;

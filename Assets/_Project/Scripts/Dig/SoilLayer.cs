@@ -567,6 +567,13 @@ namespace SanXingDui.Dig
             _lastColliderRebuild = Time.realtimeSinceStartup;
         }
 
+        // ---------- 文物接触（供铲子做反馈） ----------
+        /// <summary>最近一次 ScoopArea 是否因为碰到文物而削不下去。</summary>
+        public bool LastScoopBlockedByArtifact { get; private set; }
+
+        /// <summary>最近一次被挡住的文物。</summary>
+        public Artifact LastScoopArtifact { get; private set; }
+
         // ---------- 铲面取土 ----------
         /// <summary>
         /// 铲面取土：把「铲面在 XZ 上覆盖的旋转矩形」内的土，统一削到 cutFloorY。
@@ -610,11 +617,14 @@ namespace SanXingDui.Dig
             float removed = 0f;
             bool anyCleared = false;
 
+            LastScoopBlockedByArtifact = false;
+            LastScoopArtifact = null;
+
+            bool hasArtifacts = ArtifactRegistry.Count > 0;
+
             for (int j = j0; j <= j1; j++)
             for (int i = i0; i <= i1; i++)
             {
-                if (_h[i, j] <= floorY) continue;
-
                 // 该顶点相对铲面中心的偏移
                 float dx = (_origin.x + i * _cell) - worldCenterXZ.x;
                 float dz = (_origin.z + j * _cell) - worldCenterXZ.z;
@@ -625,9 +635,28 @@ namespace SanXingDui.Dig
 
                 if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
 
+                // 文物保护：这一格下面有文物的话，最深只能削到它的保护高度，
+                // 铲子因此永远碰不到文物本体，只会把浮土露出来。
+                float cellFloor = floorY;
+                if (hasArtifacts)
+                {
+                    Vector3 cellWorld = new Vector3(_origin.x + i * _cell, 0f, _origin.z + j * _cell);
+                    if (ArtifactRegistry.TryGetProtectFloor(cellWorld, out float protectY, out var art))
+                    {
+                        if (floorY < protectY)
+                        {
+                            cellFloor = protectY;
+                            LastScoopBlockedByArtifact = true;
+                            LastScoopArtifact = art;
+                        }
+                    }
+                }
+
+                if (_h[i, j] <= cellFloor) continue;
+
                 float before = _h[i, j];
-                _h[i, j] = floorY;
-                removed += (before - floorY) * _cell * _cell;
+                _h[i, j] = cellFloor;
+                removed += (before - cellFloor) * _cell * _cell;
 
                 if (_scraped[i, j]) { _scraped[i, j] = false; _scrapedCount--; }
 
