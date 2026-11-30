@@ -41,6 +41,9 @@ namespace SanXingDui.Dig
         public Material layerMaterial;
         public Color layerColor = new Color(0.42f, 0.34f, 0.24f);
 
+        [Tooltip("浮土颜色。覆盖在文物上的松散土层，比生土浅，需要刷子清理")]
+        public Color looseSoilColor = new Color(0.62f, 0.54f, 0.41f);
+
         [Tooltip("侧壁（隔梁剖面）颜色，比顶面深，做出硬色带")]
         public Color sideWallColor = new Color(0.30f, 0.24f, 0.17f);
 
@@ -73,6 +76,11 @@ namespace SanXingDui.Dig
         float[,] _h;
         bool[,] _cleared;
         bool[,] _scraped;
+
+        // 浮土标记：这一格是「覆盖在文物上的松散浮土」，颜色更浅。
+        // 刷子把它削掉之前一直是这个状态，用来和普通生土区分。
+        bool[,] _loose;
+        int _looseCount;
 
         Vector3[] _verts;
         Vector3[] _normals;
@@ -178,6 +186,28 @@ namespace SanXingDui.Dig
         /// 可能没跑到或跑得不完整，导致 _h 为 null，Dig 静默返回 0。
         /// 所有公开 API 入口都先调它，保证数据一定就绪。
         /// </summary>
+        /// <summary>
+        /// 重新应用所有文物的浮土标记。
+        ///
+        /// 为什么需要它
+        ///   Build() 会重建 _loose 数组，之前标的浮土会全部丢失。
+        ///   而 Artifact.OnEnable 和 SoilLayer.Build 的先后顺序不保证，
+        ///   让土层在建成后主动问一遍注册表，就不依赖顺序了。
+        /// </summary>
+        public void ReapplyLooseMarks()
+        {
+            if (_loose == null) return;
+
+            var all = ArtifactRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var a = all[i];
+                if (a == null || !a.isActiveAndEnabled) continue;
+                if (a.OverburdenCleared) continue;
+                a.MarkSoilAsLoosePublic();
+            }
+        }
+
         void EnsureBuilt()
         {
             if (_h != null && _mesh != null) return;
@@ -232,6 +262,8 @@ namespace SanXingDui.Dig
             _h = new float[n, n];
             _cleared = new bool[n, n];
             _scraped = new bool[n, n];
+            _loose = new bool[n, n];
+            _looseCount = 0;
             _verts = new Vector3[vcount];
             _normals = new Vector3[vcount];
             _colors = new Color[vcount];
@@ -257,6 +289,9 @@ namespace SanXingDui.Dig
             BuildSkirtBuffers();
             ApplyVertices();
             ApplyTriangles();
+
+            // Build 会重建 _loose，把之前标的浮土冲掉，这里补回来
+            ReapplyLooseMarks();
 
             if (_mf != null) _mf.sharedMesh = _mesh;
 
@@ -355,6 +390,10 @@ namespace SanXingDui.Dig
                 // 顶点色：RGB 层色 + 噪声，A 存顶点 AO
                 float noise = Mathf.PerlinNoise(i * 0.12f, j * 0.12f);
                 Color c = Color.Lerp(layerColor, sideWallColor, _scraped[i, j] ? 0.25f : 0f);
+
+                // 浮土：明显比生土浅、偏黄，一眼能看出「这里还需要刷」
+                if (_loose[i, j]) c = Color.Lerp(c, looseSoilColor, 0.72f);
+
                 c *= Mathf.Lerp(0.88f, 1.12f, noise);
 
                 float neighborAvg = (hl + hr + hd + hu) * 0.25f;
@@ -621,8 +660,6 @@ namespace SanXingDui.Dig
             LastScoopBlockedByArtifact = false;
             LastScoopArtifact = null;
 
-            bool hasArtifacts = !_ignoreArtifactProtection && ArtifactRegistry.Count > 0;
-
             for (int j = j0; j <= j1; j++)
             for (int i = i0; i <= i1; i++)
             {
@@ -636,46 +673,7 @@ namespace SanXingDui.Dig
 
                 if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
 
-                // 文物保护：这一格下面有文物的话，最深只能削到它的保护高度。
-                //
-                // 为什么要取「格子范围内最低的保护高度」而不是格子中心的值
-                //   土层网格是 5cm 一格，文物表面是连续曲面。
-                //   如果只按格子中心取一个保护值，土层三角形会横跨两个格子，
-                //   在文物曲面向下弯的地方，土面平面就会比文物表面高出一块 ——
-                //   视觉上就是「文物上盖着一层土，怎么都清不掉」。
-                //   取格子覆盖范围内的最小值，保证土面永远不高于文物表面，
-                //   代价是文物边缘会被多挖掉一点，看起来像器物嵌在土里，反而更自然。
                 float cellFloor = floorY;
-                if (hasArtifacts)
-                {
-                    float cx = _origin.x + i * _cell;
-                    float cz = _origin.z + j * _cell;
-
-                    float h2 = _cell * 0.5f;
-                    bool anyCover = false;
-                    float minProtect = float.PositiveInfinity;
-
-                    // 中心 + 四角，共 5 个采样点
-                    for (int s = 0; s < 5; s++)
-                    {
-                        float ox = (s == 1) ? -h2 : (s == 2) ? h2 : 0f;
-                        float oz = (s == 3) ? -h2 : (s == 4) ? h2 : 0f;
-                        Vector3 sp = new Vector3(cx + ox, 0f, cz + oz);
-
-                        if (ArtifactRegistry.TryGetProtectFloor(sp, out float pY, out var art))
-                        {
-                            anyCover = true;
-                            if (pY < minProtect) minProtect = pY;
-                            LastScoopArtifact = art;
-                        }
-                    }
-
-                    if (anyCover && floorY < minProtect)
-                    {
-                        cellFloor = minProtect;
-                        LastScoopBlockedByArtifact = true;
-                    }
-                }
 
                 if (_h[i, j] <= cellFloor) continue;
 
@@ -722,6 +720,164 @@ namespace SanXingDui.Dig
             _ignoreArtifactProtection = true;
             try { return ScoopArea(worldCenterXZ, size, yawDegrees, cutFloorY); }
             finally { _ignoreArtifactProtection = prev; }
+        }
+
+        /// <summary>
+        /// 把文物覆盖范围内的土标记成「浮土」。
+        /// 由 Artifact 在初始化时调用一次。
+        ///
+        /// 设计意图
+        ///   浮土本质还是土层，只是颜色更浅、需要刷子才能去掉。
+        ///   这样「保护」不再靠一个额外的高度限制，而是：
+        ///   浮土本身就是土，刷子像铲子一样把它削掉，削到文物表面为止。
+        ///   比之前「保护高度 + 进度」的方案简单得多，也不会残留。
+        /// </summary>
+        public int MarkLooseSoil(Vector3 worldCenterXZ, Vector2 size, float topY)
+        {
+            EnsureBuilt();
+            if (_h == null || _loose == null) return 0;
+
+            int n = resolution;
+            float halfW = size.x * 0.5f;
+            float halfD = size.y * 0.5f;
+            float radius = Mathf.Sqrt(halfW * halfW + halfD * halfD);
+
+            int i0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.x - radius - _origin.x) / _cell), 0, n - 1);
+            int i1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.x + radius - _origin.x) / _cell), 0, n - 1);
+            int j0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.z - radius - _origin.z) / _cell), 0, n - 1);
+            int j1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.z + radius - _origin.z) / _cell), 0, n - 1);
+
+            int marked = 0;
+            for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                float wx = _origin.x + i * _cell;
+                float wz = _origin.z + j * _cell;
+
+                float dx = wx - worldCenterXZ.x;
+                float dz = wz - worldCenterXZ.z;
+                if (Mathf.Abs(dx) > halfW || Mathf.Abs(dz) > halfD) continue;
+
+                if (_loose[i, j]) continue;
+
+                _loose[i, j] = true;
+                _looseCount++;
+                marked++;
+            }
+
+            if (marked > 0) { _dirtyVerts = true; Version++; }
+            return marked;
+        }
+
+        /// <summary>
+        /// 刷子削浮土：只作用于标记为浮土、且高于 floorY 的格子。
+        /// 和 ScoopArea 的区别是：普通生土不受影响，只有浮土会被削掉。
+        /// </summary>
+        public float BrushLooseSoil(Vector3 worldCenterXZ, Vector2 size, float yawDegrees,
+                                    float floorY, float maxDepth)
+        {
+            EnsureBuilt();
+            if (_h == null || _loose == null || size.x <= 0f || size.y <= 0f) return 0f;
+
+            int n = resolution;
+            float halfW = size.x * 0.5f;
+            float halfD = size.y * 0.5f;
+            float radius = Mathf.Sqrt(halfW * halfW + halfD * halfD);
+
+            int i0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.x - radius - _origin.x) / _cell), 0, n - 1);
+            int i1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.x + radius - _origin.x) / _cell), 0, n - 1);
+            int j0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.z - radius - _origin.z) / _cell), 0, n - 1);
+            int j1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.z + radius - _origin.z) / _cell), 0, n - 1);
+
+            float rad = -yawDegrees * Mathf.Deg2Rad;
+            float cos = Mathf.Cos(rad);
+            float sin = Mathf.Sin(rad);
+
+            float removed = 0f;
+            int clearedLoose = 0;
+
+            for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                if (!_loose[i, j]) continue;        // 只削浮土
+
+                float dx = (_origin.x + i * _cell) - worldCenterXZ.x;
+                float dz = (_origin.z + j * _cell) - worldCenterXZ.z;
+
+                float lx = dx * cos - dz * sin;
+                float lz = dx * sin + dz * cos;
+                if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
+
+                // 刷子单次下削量比铲子小，模拟一点点扫
+                float target = Mathf.Max(floorY, _h[i, j] - Mathf.Max(0.001f, maxDepth));
+                if (target >= _h[i, j]) continue;
+
+                removed += (_h[i, j] - target) * _cell * _cell;
+                _h[i, j] = target;
+
+                // 已经削到文物表面以下就取消浮土标记
+                if (_h[i, j] <= floorY + 0.001f)
+                {
+                    _loose[i, j] = false;
+                    _looseCount--;
+                    clearedLoose++;
+                }
+            }
+
+            if (removed <= 0f) return 0f;
+
+            _dirtyVerts = true;
+            Version++;
+            _colliderDirty = true;
+            return removed;
+        }
+
+        /// <summary>某点是否是浮土。</summary>
+        public bool IsLooseAt(Vector3 worldPoint)
+        {
+            EnsureBuilt();
+            if (_loose == null) return false;
+            int n = resolution;
+            int i = Mathf.Clamp(Mathf.RoundToInt((worldPoint.x - _origin.x) / _cell), 0, n - 1);
+            int j = Mathf.Clamp(Mathf.RoundToInt((worldPoint.z - _origin.z) / _cell), 0, n - 1);
+            return _loose[i, j];
+        }
+
+        /// <summary>还剩多少浮土格（0 表示清干净了）。</summary>
+        public int LooseCount => _looseCount;
+
+        /// <summary>清掉指定范围内的所有浮土标记（不论高度）。</summary>
+        public int ClearLooseMark(Vector3 worldCenterXZ, Vector2 size)
+        {
+            EnsureBuilt();
+            if (_loose == null || _looseCount == 0) return 0;
+
+            int n = resolution;
+            float halfW = size.x * 0.5f;
+            float halfD = size.y * 0.5f;
+
+            int i0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.x - halfW - _origin.x) / _cell), 0, n - 1);
+            int i1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.x + halfW - _origin.x) / _cell), 0, n - 1);
+            int j0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.z - halfD - _origin.z) / _cell), 0, n - 1);
+            int j1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.z + halfD - _origin.z) / _cell), 0, n - 1);
+
+            int cleared = 0;
+            for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                if (!_loose[i, j]) continue;
+                float wx = _origin.x + i * _cell;
+                float wz = _origin.z + j * _cell;
+                if (Mathf.Abs(wx - worldCenterXZ.x) > halfW) continue;
+                if (Mathf.Abs(wz - worldCenterXZ.z) > halfD) continue;
+
+                _loose[i, j] = false;
+                _looseCount--;
+                cleared++;
+            }
+
+            if (cleared > 0) { _dirtyVerts = true; Version++; }
+            return cleared;
         }
 
         // ---------- 挖掘 ----------

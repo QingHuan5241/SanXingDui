@@ -96,7 +96,8 @@ namespace SanXingDui.Dig
         {
             ArtifactRegistry.Register(this);
             EnsureGeometry();
-            RecomputeBounds();
+            RecomputeBounds();       // 必须先算出 _halfX/_halfZ
+            MarkSoilAsLoose();       // 再标记浮土，否则范围是 0
         }
 
         void OnDisable()
@@ -210,7 +211,25 @@ namespace SanXingDui.Dig
         // ---------- 范围与保护高度 ----------
         void RecomputeBounds()
         {
-            if (_visualRenderer != null)
+            // 用 MeshFilter 的本地包围盒，而不是 Renderer.bounds。
+            // Renderer.bounds 要等第一帧渲染后才有值，
+            // 在 OnEnable 里读会是全 0，导致 _halfX/_halfZ 退化成最小值，
+            // 浮土一格都标不上（第一件文物就踩了这个坑）。
+            var mf = _visual != null ? _visual.GetComponent<MeshFilter>() : null;
+            var mesh = mf != null ? mf.sharedMesh : null;
+
+            if (mesh != null)
+            {
+                Bounds lb = mesh.bounds;                       // 本地坐标
+                Vector3 sc = _visual.lossyScale;
+                Vector3 worldCenter = _visual.TransformPoint(lb.center);
+
+                _topY = worldCenter.y + Mathf.Abs(lb.extents.y * sc.y);
+                _halfX = Mathf.Max(0.01f, Mathf.Abs(lb.extents.x * sc.x));
+                _halfZ = Mathf.Max(0.01f, Mathf.Abs(lb.extents.z * sc.z));
+                _halfY = Mathf.Max(0.005f, Mathf.Abs(lb.extents.y * sc.y));
+            }
+            else if (_visualRenderer != null)
             {
                 Bounds b = _visualRenderer.bounds;
                 _topY = b.max.y;
@@ -385,7 +404,13 @@ namespace SanXingDui.Dig
         }
 
         // ---------- 交互 ----------
-        /// <summary>刷子清掉浮土。清完保护高度降到文物顶面。</summary>
+        /// <summary>
+        /// 浮土清理完成。
+        ///
+        /// 现在的方案里，浮土就是「标记过的土层」本身，
+        /// 刷子像铲子一样把它一层层削掉，削到文物表面自然就没了。
+        /// 所以这里只需要：隐藏装饰用的浮土模型 + 清掉残留标记。
+        /// </summary>
         public void ClearOverburden()
         {
             if (OverburdenCleared) return;
@@ -396,38 +421,38 @@ namespace SanXingDui.Dig
 
             RecomputeBounds();
 
-            // 把本件覆盖范围内的土清空到文物底部以下。
-            //
-            // 为什么必须这样做
-            //   土层网格是 5cm 一格，文物表面是连续曲面，两者精度不匹配：
-            //     按格子中心取保护高度 -> 土面会盖住文物，出现「清不掉的残留土」
-            //     按格子最低取保护高度 -> 又会挖过头，文物悬在坑里
-            //   无论怎么取，靠保护高度都削不出干净的表面。
-            //   干脆刷完之后直接把这一片的土清掉，让文物完整露出来。
-            //   考古上这也是真实现象：器物周围会清出一个比器物底部更低的工作面。
-            ClearSoilAround();
+            // 清掉这一片的浮土标记（防止边缘还剩几个格子）
+            var soil = FindSoil();
+            if (soil != null)
+            {
+                Vector2 size = new Vector2(_halfX * 2.4f, _halfZ * 2.4f);
+                soil.ClearLooseMark(transform.position, size);
+            }
 
             OnOverburdenCleared?.Invoke(this);
-            Debug.Log($"[Artifact] {displayName} 浮土已清除，周围土已清理");
+            Debug.Log($"[Artifact] {displayName} 浮土已清除");
         }
 
         /// <summary>
-        /// 把覆盖范围内的土层清空到文物底部以下。
-        /// 由 ClearOverburden 调用，保证刷完浮土后文物是干净露出来的。
+        /// 把自己覆盖范围内的土层标记成「浮土」。
+        ///
+        /// 这样玩家看到的浅色区域就是浮土，要用刷子刷掉。
+        /// 浮土本质还是土层，刷子像铲子一样把它削掉，
+        /// 削到文物表面自然就停了，不存在「保护高度算不准」的问题。
         /// </summary>
-        void ClearSoilAround()
+        /// <summary>供 SoilLayer 在重建后回调，重新标记浮土。</summary>
+        public void MarkSoilAsLoosePublic() { MarkSoilAsLoose(); }
+
+        void MarkSoilAsLoose()
         {
             var soil = FindSoil();
             if (soil == null) return;
 
-            // 削到文物最底部再往下一点
-            float floorY = transform.position.y - _halfY - 0.02f;
-            Vector2 size = new Vector2(_halfX * 2.1f, _halfZ * 2.1f);
-            Vector3 center = new Vector3(transform.position.x, 0f, transform.position.z);
-
-            float removed = soil.ScoopAreaIgnoringArtifacts(center, size, 0f, floorY);
-            if (removed > 0f)
-                Debug.Log($"[Artifact] {displayName} 周围清土 {removed * 1e6f:F0}cm3 到 y={floorY:F3}");
+            Vector2 size = new Vector2(_halfX * 2.4f, _halfZ * 2.4f);
+            float topY = transform.position.y + _halfY + overburdenThickness + 0.02f;
+            int n = soil.MarkLooseSoil(transform.position, size, topY);
+            if (n > 0)
+                Debug.Log($"[Artifact] {displayName} 标记浮土 {n} 格");
         }
 
         SoilLayer FindSoil()

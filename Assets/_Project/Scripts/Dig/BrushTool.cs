@@ -1,73 +1,89 @@
-using System.Collections.Generic;
-using UnityEngine;
+﻿using UnityEngine;
+using UnityEngine.InputSystem.XR;
 
 namespace SanXingDui.Dig
 {
     /// <summary>
-    /// 刷子工具：清理文物表面的浮土。
+    /// 刷子工具：削掉覆盖在文物上的浮土。
     ///
-    /// 为什么需要单独的工具
-    ///   文物保护把土层钳在浮土表面，大铲子挖到这里就再也挖不动了。
-    ///   真实的考古流程是：发现器物 → 换小工具 → 慢慢清浮土 → 露出器物。
-    ///   这一步不能靠大铲子完成，必须换工具。
+    /// 设计（和铲子同一套逻辑）
+    ///   刷头是一个圆形区域，每帧扫过哪里就把那里的浮土削掉一层。
+    ///   刷头自身的 transform（brushAnchor）同时决定位置、大小和朝向 ——
+    ///   和 ShovelBlade 用 ShovelHead 做锚点是同一个思路。
     ///
-    /// 工作机制
-    ///   刷子扫过文物 XZ 覆盖范围时，按「移动距离 × 覆盖比例」累积清理进度，
-    ///   进度到 1 就调 Artifact.ClearOverburden()，浮土消失、保护高度下降。
-    ///   不是一下子清完，要来回刷几下才有手感。
+    /// 和铲子的区别
+    ///   铲子削「所有土」，刷子只削「标记为浮土的那部分土」。
+    ///   所以刷子路过生土不会挖坑，只会带走浮土。
     ///
-    /// 与铲子的关系
-    ///   两者是并列的组件，同一时刻只启用一个（见 ToolSwitcher）。
+    /// 为什么不再用进度累积
+    ///   进度方案需要预设「清多少次算干净」，一旦保护高度算不准就会卡住。
+    ///   改成和铲子一样按区域削，刷到哪削到哪，削到文物表面自然停下，不会残留。
     /// </summary>
-    [ExecuteAlways]
     public class BrushTool : MonoBehaviour
     {
-        [Header("刷头")]
-        [Tooltip("刷头相对本物体的局部偏移。一般放在刷毛尖端")]
-        public Vector3 brushOffset = new Vector3(0f, -0.05f, 0.12f);
+        [Header("刷头锚点（推荐）")]
+        [Tooltip("把刷头模型拖进来。指定后作用范围跟随它的位置、大小和朝向。" +
+                 "留空则用下面的 brushOffset / brushRadius")]
+        public Transform brushAnchor;
 
-        [Tooltip("刷子作用半径（米）")]
+        [Header("刷头（未指定锚点时生效）")]
+        [Tooltip("刷头相对本物体的局部偏移")]
+        public Vector3 brushOffset = new Vector3(0f, -0.155f, 0.135f);
+
+        [Tooltip("刷头作用半径（米）")]
         public float brushRadius = 0.08f;
 
-        [Header("清理速度")]
-        [Tooltip("每移动 1 米累积多少清理进度。1.0 表示刷 1 米就能清干净一件")]
-        public float cleanRatePerMeter = 1.2f;
+        [Header("削土")]
+        [Tooltip("刷头每帧最多削掉多深（米）。小一点更细腻")]
+        public float maxDepthPerFrame = 0.012f;
 
-        [Tooltip("单次清扫的最小移动距离（米），滤掉手抖")]
-        public float minMove = 0.003f;
+        [Tooltip("单次移动小于这个距离不判定（米）")]
+        public float minMove = 0.001f;
 
-        [Header("反馈")]
+        [Tooltip("刷头在浮土上方多少距离内算够得着（米）")]
+        public float reachAbove = 0.12f;
+
+        [Tooltip("刷头压到浮土下方多少距离内算够得着（米）")]
+        public float reachBelow = 0.10f;
+
+        [Header("调试")]
         public bool drawDebug = false;
 
         // ---------- 对外 ----------
-        /// <summary>本帧是否在清理文物。</summary>
-        public bool LastFrameBrushing { get; private set; }
+        /// <summary>本帧是否刷到浮土。</summary>
+        public bool LastFrameBrushed { get; private set; }
 
-        /// <summary>本帧清理的文物（没有则为 null）。</summary>
-        public Artifact LastBrushedArtifact { get; private set; }
+        /// <summary>本帧碰到的文物。</summary>
+        public Artifact LastArtifact { get; private set; }
 
-        /// <summary>本帧的清理进度增量。</summary>
-        public float LastFrameProgress { get; private set; }
+        /// <summary>本帧削掉浮土的体积。</summary>
+        public float LastFrameVolume { get; private set; }
 
-        /// <summary>正在清理的文物的当前进度 0~1。</summary>
-        public float CurrentProgress { get; private set; }
-
-        // 事件
-        public System.Action<Artifact, float> OnBrushed;       // 参数：文物、进度增量
-        public System.Action<Artifact> OnArtifactCleared;      // 浮土被清完
+        public System.Action<Vector3, float> OnBrushed;
+        public System.Action<Artifact> OnArtifactCleared;
 
         // ---------- 运行时 ----------
         Vector3 _lastTip;
         bool _hasLast;
-        readonly Dictionary<Artifact, float> _progress = new Dictionary<Artifact, float>();
 
         /// <summary>刷头世界坐标。</summary>
-        public Vector3 BrushWorldCenter => transform.TransformPoint(brushOffset);
-
-        void Awake()
+        public Vector3 BrushWorldCenter
         {
-            _hasLast = false;
+            get { return brushAnchor != null ? brushAnchor.position : transform.TransformPoint(brushOffset); }
         }
+
+        /// <summary>刷头实际半径（跟随锚点缩放）。</summary>
+        public float EffectiveRadius
+        {
+            get
+            {
+                if (brushAnchor == null) return brushRadius;
+                Vector3 s = brushAnchor.lossyScale;
+                return Mathf.Max(0.005f, Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z)) * 0.5f);
+            }
+        }
+
+        void Awake() { _hasLast = false; }
 
         void Update()
         {
@@ -80,9 +96,9 @@ namespace SanXingDui.Dig
                 return;
             }
 
-            LastFrameBrushing = false;
-            LastBrushedArtifact = null;
-            LastFrameProgress = 0f;
+            LastFrameBrushed = false;
+            LastArtifact = null;
+            LastFrameVolume = 0f;
 
             float move = (tip - _lastTip).magnitude;
             if (move >= minMove) Process(tip, move);
@@ -92,72 +108,80 @@ namespace SanXingDui.Dig
 
         void Process(Vector3 tip, float move)
         {
-            var arts = ArtifactRegistry.All;
-            if (arts.Count == 0) return;
+            var soil = FindSoil();
+            if (soil == null) return;
 
-            Artifact best = null;
-            float bestDist = float.MaxValue;
+            float radius = EffectiveRadius;
+            Vector2 size = new Vector2(radius * 2f, radius * 2f);
+            Vector3 c = new Vector3(tip.x, 0f, tip.z);
 
-            for (int i = 0; i < arts.Count; i++)
+            // 高度门槛：刷头要够得着浮土表面
+            float surface = soil.GetHeightAt(c);
+            float dy = tip.y - surface;
+            if (dy > reachAbove || dy < -reachBelow) return;
+
+            // 1) 先检查这里是不是浮土
+            if (!soil.IsLooseAt(c)) return;
+
+            // 2) 削一层浮土。削到多深由刷头压下去多少决定，
+            //    再限制单帧最大量，和铲子的逻辑一致。
+            float sink = -dy;                           // 压入浮土为正
+            float cutDepth = Mathf.Clamp(sink, 0.001f, maxDepthPerFrame);
+            float floorY = surface - cutDepth;
+
+            float removed = soil.BrushLooseSoil(c, size, 0f, floorY, maxDepthPerFrame);
+            if (removed <= 0f) return;
+
+            LastFrameBrushed = true;
+            LastFrameVolume = removed;
+            LastArtifact = ArtifactRegistry.FindAt(c);
+
+            OnBrushed?.Invoke(c, removed);
+
+            // 3) 都刷干净了就算完成
+            if (LastArtifact != null && !LastArtifact.OverburdenCleared)
             {
-                var a = arts[i];
-                if (a == null || !a.isActiveAndEnabled) continue;
-                if (a.Extracted || a.OverburdenCleared) continue;   // 已经清完的跳过
-
-                // 刷头要落在文物覆盖范围（外扩一点，容错）
-                if (!a.CoversXZ(tip)) continue;
-
-                // 还要在高度上够得着：用该点对应的曲面高度判断
-                float dy = tip.y - a.ProtectFloorYAt(tip);
-                if (dy > 0.15f || dy < -0.12f) continue;
-
-                float d = Vector3.Distance(new Vector3(tip.x, 0f, tip.z),
-                                           new Vector3(a.transform.position.x, 0f, a.transform.position.z));
-                if (d < bestDist) { bestDist = d; best = a; }
-            }
-
-            if (best == null) return;
-
-            // 累积进度
-            float delta = move * cleanRatePerMeter;
-            _progress.TryGetValue(best, out float cur);
-            cur = Mathf.Clamp01(cur + delta);
-            _progress[best] = cur;
-
-            LastFrameBrushing = true;
-            LastBrushedArtifact = best;
-            LastFrameProgress = delta;
-            CurrentProgress = cur;
-
-            OnBrushed?.Invoke(best, delta);
-
-            if (cur >= 1f)
-            {
-                best.ClearOverburden();
-                _progress.Remove(best);
-                CurrentProgress = 0f;
-
-                // 清完也给反馈：复用文物发现那套提示面板，避免玩家不知道刷成功了
-                ArtifactFeedback.ShowClearedTip(best);
-
-                OnArtifactCleared?.Invoke(best);
+                if (soil.LooseCount == 0 || AllLooseGone(soil, LastArtifact))
+                {
+                    LastArtifact.ClearOverburden();
+                    OnArtifactCleared?.Invoke(LastArtifact);
+                }
             }
 
             if (drawDebug)
-                Debug.DrawRay(tip, Vector3.up * 0.08f, Color.yellow);
+            {
+                Debug.DrawRay(tip, Vector3.up * 0.06f, Color.cyan);
+                Debug.DrawLine(_lastTip, tip, Color.green);
+            }
         }
 
-        /// <summary>查询某件文物当前的清理进度（没刷过返回 0）。</summary>
-        public float GetProgress(Artifact a)
+        /// <summary>本件文物覆盖范围内是否已经没有浮土了。</summary>
+        bool AllLooseGone(SoilLayer soil, Artifact a)
         {
-            if (a == null) return 0f;
-            return _progress.TryGetValue(a, out float v) ? v : 0f;
+            Vector3 c = a.transform.position;
+            float r = Mathf.Max(a.transform.localScale.x, a.transform.localScale.z);
+            for (int k = 0; k < 8; k++)
+            {
+                float ang = k * Mathf.PI * 0.25f;
+                Vector3 p = c + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * 0.05f;
+                if (soil.IsLooseAt(p)) return false;
+            }
+            return true;
         }
+
+        SoilLayer FindSoil()
+        {
+            if (_soil == null) _soil = GetComponentInParent<SoilLayer>();
+            if (_soil == null) _soil = FindObjectOfType<SoilLayer>();
+            return _soil;
+        }
+
+        SoilLayer _soil;
 
         void OnDrawGizmosSelected()
         {
-            Gizmos.color = new Color(0.4f, 0.9f, 1f, 0.8f);
-            Gizmos.DrawWireSphere(BrushWorldCenter, brushRadius);
+            Gizmos.color = new Color(0.4f, 0.9f, 1f, 0.85f);
+            Gizmos.DrawWireSphere(BrushWorldCenter, EffectiveRadius);
         }
     }
 }
