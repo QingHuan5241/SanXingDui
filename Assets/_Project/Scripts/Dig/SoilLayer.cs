@@ -815,18 +815,43 @@ namespace SanXingDui.Dig
                 float lz = dx * sin + dz * cos;
                 if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
 
-                // 一次性削到目标高度：刷子扫到哪，那里的浮土就直接到位。
+                // 每一格削到「该位置文物自己的表面」，而不是整片统一到一个高度。
+                //
+                // 为什么必须逐格算
+                //   文物是曲面（椭球 + 噪声变形），一次刷的范围约 0.2m，
+                //   跨过曲面的高低差可能有几厘米。
+                //   如果整片用一个高度，曲面下弯的地方就会在器物上方留一层土 ——
+                //   那层土已经"削过了"，浮土标记也被清掉，于是怎么刷都刷不掉。
+                //   逐格取各自的表面高度，削完刚好贴着器物，不留残余。
+                Vector3 cellWorld = new Vector3(_origin.x + i * _cell, 0f, _origin.z + j * _cell);
+                float cellFloor = floorY;
+
+                var cellArt = ArtifactRegistry.FindAt(cellWorld);
+                if (cellArt != null)
+                {
+                    float sy = cellArt.ProtectFloorYAt(cellWorld);
+
+                    // ProtectFloorYAt 在浮土没清完时会加上 overburdenThickness，
+                    // 那是给铲子的保护高度；刷子就是要削掉这层，所以减回去。
+                    if (!cellArt.OverburdenCleared) sy -= cellArt.overburdenThickness;
+
+                    if (!float.IsNaN(sy) && !float.IsInfinity(sy)) cellFloor = sy;
+                }
+
+                cellFloor = Mathf.Max(cellFloor, BottomWorldY);
+
+                // 一次性削到位：刷子扫到哪，那里的浮土就直接贴到器物表面。
                 // 不按 maxDepth 一层层削的原因：
-                //   土层是 5cm 一格，如果每帧只削 2cm，同一格要刷 2~3 帧才算完，
+                //   土层是 5cm 一格，每帧只削 2cm 的话同一格要刷 2~3 帧才算完，
                 //   实测 150 帧才掉 5 格，手感极差。
-                float target = Mathf.Min(floorY, _h[i, j]);
+                float target = Mathf.Min(cellFloor, _h[i, j]);
                 if (target >= _h[i, j]) continue;
 
                 removed += (_h[i, j] - target) * _cell * _cell;
                 _h[i, j] = target;
 
-                // 已经削到目标高度以下就取消浮土标记
-                if (_h[i, j] <= floorY + 0.0005f)
+                // 已经贴到器物表面就取消浮土标记
+                if (_h[i, j] <= cellFloor + 0.0005f)
                 {
                     _loose[i, j] = false;
                     _looseCount--;
