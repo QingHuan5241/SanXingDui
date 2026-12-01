@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 namespace SanXingDui.Dig
 {
@@ -27,9 +27,6 @@ namespace SanXingDui.Dig
         [Header("削土")]
         [Tooltip("刷头每帧最多削掉多深（米）")]
         public float maxDepthPerFrame = 0.015f;
-
-        [Tooltip("刷头比浮土表面高多少以内还算够得着（米）")]
-        public float reachAbove = 0.15f;
 
         [Header("调试")]
         public bool drawDebug = false;
@@ -70,9 +67,14 @@ namespace SanXingDui.Dig
             Vector3 tip = BrushWorldCenter;
             Vector3 c = new Vector3(tip.x, 0f, tip.z);
 
-            // 唯一的门槛：刷头不能比浮土高太多（手举太高就够不着）
+            // 不判高度，只判 XZ 是否压在浮土上。
+            //
+            // 之前加过「刷头不能比土面高太多」的门槛，但那会一直挡住：
+            // 刷子挂在控制器下方 1.02m，玩家正常握持时刷头离地还有 0.34m，
+            // 而门槛只有 0.2m —— 于是怎么刷都没反应。
+            // 刷子本来就不该有铲子那种「必须插进土里」的约束，
+            // 浮土标记本身就是唯一需要的判定。
             float surface = soil.GetHeightAt(c);
-            if (tip.y - surface > reachAbove) return;
 
             float radius = EffectiveRadius;
             Vector2 size = new Vector2(radius * 2f, radius * 2f);
