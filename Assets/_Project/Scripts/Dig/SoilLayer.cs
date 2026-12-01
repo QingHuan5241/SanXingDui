@@ -952,6 +952,103 @@ namespace SanXingDui.Dig
         }
 
         /// <summary>
+        /// 和 ScoopArea 完全一样，但只处理浮土（保护土），普通土一律跳过。
+        ///
+        /// 给洛阳铲用：洛阳铲能铲掉文物周围的保护土层，普通土留给铲子。
+        /// 保护土被削掉以后就不再是浮土了（取消标记），
+        /// 之后用普通铲子也能继续往下挖。
+        ///
+        /// 下限停在器物表面：器物是硬物，铲子到那儿自然铲不下去，
+        /// 也避免把土挖到器物以下让器物悬空。
+        /// </summary>
+        public float ScoopLooseArea(Vector3 worldCenterXZ, Vector2 size, float yawDegrees, float cutFloorY)
+        {
+            EnsureBuilt();
+            if (_h == null || _loose == null || size.x <= 0f || size.y <= 0f) return 0f;
+
+            int n = resolution;
+
+            float halfW = size.x * 0.5f;
+            float halfD = size.y * 0.5f;
+            float radius = Mathf.Sqrt(halfW * halfW + halfD * halfD);
+
+            int i0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.x - radius - _origin.x) / _cell), 0, n - 1);
+            int i1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.x + radius - _origin.x) / _cell), 0, n - 1);
+            int j0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.z - radius - _origin.z) / _cell), 0, n - 1);
+            int j1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.z + radius - _origin.z) / _cell), 0, n - 1);
+
+            if (i0 > i1 || j0 > j1) return 0f;
+
+            float floorY = Mathf.Max(cutFloorY, bottomY);
+            if (float.IsNaN(floorY) || float.IsInfinity(floorY)) return 0f;
+
+            float rad = -yawDegrees * Mathf.Deg2Rad;
+            float cos = Mathf.Cos(rad);
+            float sin = Mathf.Sin(rad);
+
+            float removed = 0f;
+            bool anyCleared = false;
+
+            LastScoopBlockedByArtifact = false;
+            LastScoopArtifact = null;
+
+            for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                if (!_loose[i, j]) continue;        // 只处理保护土
+
+                float dx = (_origin.x + i * _cell) - worldCenterXZ.x;
+                float dz = (_origin.z + j * _cell) - worldCenterXZ.z;
+
+                float lx = dx * cos - dz * sin;
+                float lz = dx * sin + dz * cos;
+                if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
+
+                Vector3 cellWorld = new Vector3(_origin.x + i * _cell, 0f, _origin.z + j * _cell);
+
+                // 下限停到器物表面
+                float cellFloor = floorY;
+                var art = ArtifactRegistry.FindAt(cellWorld);
+                if (art != null)
+                {
+                    float sy = art.ProtectFloorYAt(cellWorld);
+                    if (!art.OverburdenCleared) sy -= art.overburdenThickness;
+                    if (!float.IsNaN(sy) && !float.IsInfinity(sy))
+                        cellFloor = Mathf.Max(cellFloor, sy);
+                }
+                cellFloor = Mathf.Max(cellFloor, bottomY);
+
+                if (_h[i, j] <= cellFloor) continue;
+
+                float before = _h[i, j];
+                _h[i, j] = cellFloor;
+                removed += (before - cellFloor) * _cell * _cell;
+
+                if (_scraped[i, j]) { _scraped[i, j] = false; _scrapedCount--; }
+
+                // 保护土被削掉，不再是浮土
+                _loose[i, j] = false;
+                _looseCount--;
+
+                if (_h[i, j] <= bottomY + 0.0005f && !_cleared[i, j])
+                {
+                    _cleared[i, j] = true;
+                    _clearedCount++;
+                    anyCleared = true;
+                }
+            }
+
+            if (removed <= 0f) return 0f;
+
+            _dirtyVerts = true;
+            Version++;
+            if (anyCleared) _dirtyTris = true;
+            else _colliderDirty = true;
+
+            return removed;
+        }
+
+        /// <summary>
         /// 直接把范围内的浮土清掉（不做逐帧切削，碰到就清）。
         ///
         /// 高度落到该位置的器物表面：浮土没了，器物正好露出来。

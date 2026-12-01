@@ -1,31 +1,38 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 namespace SanXingDui.Dig
 {
     /// <summary>
-    /// 工具切换：铲子 / 刷子在同一个物体上互斥启用。
+    /// 工具切换：铲子 / 洛阳铲 / 刷子，同一时间只启用一个。
+    ///
+    /// 三把工具的分工
+    ///   铲子   ShovelBlade(targetSoil=Normal)  铲普通土，碰到保护土会被挡住
+    ///   洛阳铲 ShovelBlade(targetSoil=Loose)   只铲文物周围那圈保护土
+    ///   刷子   BrushTool                        碰到浮土直接清除
     ///
     /// 为什么互斥
-    ///   两套工具都会响应手柄移动。如果同时启用，
-    ///   推一下会既削土又刷浮土，行为混乱。
+    ///   三把工具都响应手柄移动。同时启用会一次触发多个效果，行为混乱。
     ///
     /// 视觉模型
-    ///   一把铲子通常由多个子物体组成（杆 + 铲头），
-    ///   所以用数组管理，切换时整组一起显示/隐藏。
-    ///   之前只填了杆，导致切到刷子后铲头还留在场景里。
+    ///   每把工具通常由多个子物体组成（杆、头），所以用数组管理，
+    ///   切换时整组一起显示/隐藏，并一并处理父级容器。
     /// </summary>
     public class ToolSwitcher : MonoBehaviour
     {
-        public enum Tool { Shovel, Brush }
+        public enum Tool { Shovel, Luoyang, Brush }
 
         [Header("要切换的组件")]
         public ShovelBlade shovel;
+        public ShovelBlade luoyang;
         public BrushTool brush;
 
-        [Header("铲子的视觉模型（可多个：杆、铲头……）")]
+        [Header("铲子的视觉模型")]
         public Transform[] shovelVisuals;
 
-        [Header("刷子的视觉模型（可多个：柄、刷毛……）")]
+        [Header("洛阳铲的视觉模型")]
+        public Transform[] luoyangVisuals;
+
+        [Header("刷子的视觉模型")]
         public Transform[] brushVisuals;
 
         [Header("当前工具")]
@@ -46,34 +53,58 @@ namespace SanXingDui.Dig
 
         void Update()
         {
-            if (Input.GetKeyDown(switchKey)) Toggle();
+            if (Input.GetKeyDown(switchKey)) Next();
         }
 
-        public void Toggle()
+        /// <summary>按 铲子 -> 洛阳铲 -> 刷子 -> 铲子 循环。</summary>
+        public void Next()
         {
-            current = (current == Tool.Shovel) ? Tool.Brush : Tool.Shovel;
+            switch (current)
+            {
+                case Tool.Shovel: current = Tool.Luoyang; break;
+                case Tool.Luoyang: current = Tool.Brush; break;
+                default: current = Tool.Shovel; break;
+            }
             Apply();
         }
 
         public void SetTool(Tool t)
         {
-            if (current == t) return;
+            if (current == t && _applied) return;
             current = t;
             Apply();
         }
 
+        bool _applied;
+
         void Apply()
         {
+            _applied = true;
+
             bool shovelOn = current == Tool.Shovel;
+            bool lyOn = current == Tool.Luoyang;
+            bool brushOn = current == Tool.Brush;
 
             if (shovel != null) shovel.enabled = shovelOn;
-            if (brush != null) brush.enabled = !shovelOn;
+            if (luoyang != null) luoyang.enabled = lyOn;
+            if (brush != null) brush.enabled = brushOn;
 
             SetGroupActive(shovelVisuals, shovelOn);
-            SetGroupActive(brushVisuals, !shovelOn);
+            SetGroupActive(luoyangVisuals, lyOn);
+            SetGroupActive(brushVisuals, brushOn);
 
             if (logSwitch)
-                Debug.Log($"[ToolSwitcher] 当前工具 = {(shovelOn ? "铲子" : "刷子")}");
+                Debug.Log($"[ToolSwitcher] 当前工具 = {NameOf(current)}");
+        }
+
+        static string NameOf(Tool t)
+        {
+            switch (t)
+            {
+                case Tool.Shovel: return "铲子";
+                case Tool.Luoyang: return "洛阳铲";
+                default: return "刷子";
+            }
         }
 
         void SetGroupActive(Transform[] group, bool active)
@@ -85,9 +116,7 @@ namespace SanXingDui.Dig
 
                 // 从元素一路往上，把到本组件所在物体（不含）之前的所有父级
                 // 一起置为相同的 active 状态。
-                // 必须这样：BrushVisual 这个容器本身是关着的，
-                // 只 SetActive(true) 它的子物体 Handle/Bristle 是没用的，
-                // 父级还关着，子物体照样不渲染。
+                // 必须这样：容器本身是关着的，只开它的子物体是没用的。
                 Transform t = group[i];
                 while (t != null && t != transform)
                 {

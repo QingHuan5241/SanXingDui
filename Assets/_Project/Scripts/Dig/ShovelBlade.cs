@@ -23,6 +23,15 @@ namespace SanXingDui.Dig
     [ExecuteAlways]
     public class ShovelBlade : MonoBehaviour
     {
+        /// <summary>这个工具处理哪种土。</summary>
+        public enum TargetSoil
+        {
+            /// <summary>普通土。铲子用，碰到保护土会被挡住。</summary>
+            Normal = 0,
+            /// <summary>保护土/浮土。洛阳铲用，只铲文物周围那圈土。</summary>
+            Loose = 1,
+        }
+
         [Header("铲面锚点（推荐）")]
         [Tooltip("把铲头模型（ShovelHead）拖进来。指定后铲面的位置、尺寸、朝向全部跟随它，" +
                  "做到「看到哪就削到哪」。留空则用下面的 bladeSize / bladeOffset 手动配置")]
@@ -58,6 +67,11 @@ namespace SanXingDui.Dig
         public float maxDepthPerFrame = 0.05f;
 
         [Header("土层")]
+        [Tooltip("这个工具处理哪种土。\n" +
+                 "Normal = 普通土（铲子，遇到保护土会被挡住）\n" +
+                 "Loose  = 保护土/浮土（洛阳铲，只铲文物周围那圈土）")]
+        public TargetSoil targetSoil = TargetSoil.Normal;
+
         public LayerMask soilLayerMask = ~0;
 
         [Tooltip("挖到隔梁外时是否拦截")]
@@ -337,7 +351,24 @@ namespace SanXingDui.Dig
             if (targetFloor >= surfaceY) return;   // 无土可削
 
             // ⑥ 整片削平
-            float removed = soil.ScoopArea(centerXZ, footprint, BladeYawDegrees, targetFloor);
+            //    铲子铲普通土，洛阳铲铲保护土，其余逻辑完全一样。
+            float removed = targetSoil == TargetSoil.Loose
+                ? soil.ScoopLooseArea(centerXZ, footprint, BladeYawDegrees, targetFloor)
+                : soil.ScoopArea(centerXZ, footprint, BladeYawDegrees, targetFloor);
+
+            // 洛阳铲把一圈保护土铲干净了，就该弹「已清理」
+            if (targetSoil == TargetSoil.Loose && removed > 0f)
+            {
+                var all = ArtifactRegistry.All;
+                for (int k = 0; k < all.Count; k++)
+                {
+                    var art = all[k];
+                    if (art == null || art.OverburdenCleared) continue;
+                    if (soil.LooseCountInArea(art.transform.position, art.FootprintSize) > 0) continue;
+                    art.ClearOverburden();
+                    break;
+                }
+            }
 
             // 碰到文物：即使这一下没削掉土（已经削到保护高度了）也要上报，
             // 否则玩家会以为「铲不动了」却不知道是撞到了东西。
