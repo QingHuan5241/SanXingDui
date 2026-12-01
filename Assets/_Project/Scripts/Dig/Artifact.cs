@@ -405,11 +405,12 @@ namespace SanXingDui.Dig
 
         // ---------- 交互 ----------
         /// <summary>
+        /// <summary>
         /// 浮土清理完成。
         ///
-        /// 现在的方案里，浮土就是「标记过的土层」本身，
-        /// 刷子像铲子一样把它一层层削掉，削到文物表面自然就没了。
-        /// 所以这里只需要：隐藏装饰用的浮土模型 + 清掉残留标记。
+        /// 现在的方案里，浮土本身就是被标记的土层，
+        /// 刷子碰到就直接清掉，不需要在这里做切削。
+        /// 所以只需要：隐藏装饰用的浮土模型 + 清掉残留标记。
         /// </summary>
         public void ClearOverburden()
         {
@@ -430,11 +431,20 @@ namespace SanXingDui.Dig
             }
 
             OnOverburdenCleared?.Invoke(this);
+
+            // 直接在这里弹提示，不依赖外部订阅。
+            // 控制器在 VR 里可能因为设备未连接而被禁用，
+            // 订阅者收不到事件，玩家就一直等不到「已清理」的反馈。
+            ArtifactFeedback.ShowClearedTip(this);
+
             Debug.Log($"[Artifact] {displayName} 浮土已清除");
         }
 
+        /// <summary>本件覆盖范围（含浮土余量），供刷子判断「这片是否已清完」。</summary>
+        public Vector2 FootprintSize => new Vector2(_halfX * 2.4f, _halfZ * 2.4f);
+
         /// <summary>
-        /// 把自己覆盖范围内的土层标记成「浮土」。
+        /// 把覆盖范围内的土标记成「浮土」。
         ///
         /// 这样玩家看到的浅色区域就是浮土，要用刷子刷掉。
         /// 浮土本质还是土层，刷子像铲子一样把它削掉，

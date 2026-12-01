@@ -9,6 +9,6 @@ namespace SanXingDui.Dig
     /// </summary>
     internal static class RecompileLever
     {
-        internal const int Build = 5;
+        internal const int Build = 6;
     }
 }

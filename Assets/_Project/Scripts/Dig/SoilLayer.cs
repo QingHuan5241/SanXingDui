@@ -675,7 +675,23 @@ namespace SanXingDui.Dig
                 // 区别只在「各自认哪种土」。
                 // 副作用正好是想要的：铲到文物上方会被浮土挡住，
                 // 玩家只能换刷子 —— 这就是「保护」的实现方式。
-                if (_loose != null && _loose[i, j]) continue;
+                if (_loose != null && _loose[i, j])
+                {
+                    // 被浮土挡住 = 这下面有文物。
+                    // 上报给铲子，让它弹「发现文物，请改用小工具」的提示，
+                    // 否则玩家只会觉得「铲不动了」却不知道为什么。
+                    if (!LastScoopBlockedByArtifact)
+                    {
+                        var hit = ArtifactRegistry.FindAt(
+                            new Vector3(_origin.x + i * _cell, 0f, _origin.z + j * _cell));
+                        if (hit != null)
+                        {
+                            LastScoopBlockedByArtifact = true;
+                            LastScoopArtifact = hit;
+                        }
+                    }
+                    continue;
+                }
 
                 // 该顶点相对铲面中心的偏移
                 float dx = (_origin.x + i * _cell) - worldCenterXZ.x;
@@ -933,6 +949,72 @@ namespace SanXingDui.Dig
                 found = true;
             }
             return found;
+        }
+
+        /// <summary>
+        /// 直接把范围内的浮土清掉（不做逐帧切削，碰到就清）。
+        ///
+        /// 高度落到该位置的器物表面：浮土没了，器物正好露出来。
+        /// 该位置没有器物时，往下落一个固定厚度，看起来就是把松土扫走了。
+        /// </summary>
+        public int ClearLooseAt(Vector3 worldCenterXZ, float radius)
+        {
+            EnsureBuilt();
+            if (_loose == null || _looseCount == 0 || radius <= 0f) return 0;
+
+            int n = resolution;
+            int gr = Mathf.Max(1, Mathf.CeilToInt(radius / _cell));
+
+            int ci = Mathf.RoundToInt((worldCenterXZ.x - _origin.x) / _cell);
+            int cj = Mathf.RoundToInt((worldCenterXZ.z - _origin.z) / _cell);
+
+            int i0 = Mathf.Max(0, ci - gr), i1 = Mathf.Min(n - 1, ci + gr);
+            int j0 = Mathf.Max(0, cj - gr), j1 = Mathf.Min(n - 1, cj + gr);
+
+            float r2 = radius * radius;
+            int cleared = 0;
+
+            for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                if (!_loose[i, j]) continue;
+
+                float wx = _origin.x + i * _cell;
+                float wz = _origin.z + j * _cell;
+                float dx = wx - worldCenterXZ.x;
+                float dz = wz - worldCenterXZ.z;
+                if (dx * dx + dz * dz > r2) continue;
+
+                Vector3 wp = new Vector3(wx, 0f, wz);
+
+                // 默认往下落 6cm（松土被扫走的感觉）
+                float target = _h[i, j] - 0.06f;
+
+                var art = ArtifactRegistry.FindAt(wp);
+                if (art != null)
+                {
+                    float sy = art.ProtectFloorYAt(wp);
+                    // 浮土还没清完时 ProtectFloorYAt 会加上浮土层厚度，
+                    // 那是给铲子的保护高度；这里要的是器物真实表面。
+                    if (!art.OverburdenCleared) sy -= art.overburdenThickness;
+                    if (!float.IsNaN(sy) && !float.IsInfinity(sy)) target = sy;
+                }
+
+                target = Mathf.Max(target, bottomY);
+                if (target < _h[i, j]) _h[i, j] = target;
+
+                _loose[i, j] = false;
+                _looseCount--;
+                cleared++;
+            }
+
+            if (cleared > 0)
+            {
+                _dirtyVerts = true;
+                _colliderDirty = true;
+                Version++;
+            }
+            return cleared;
         }
 
         /// <summary>统计指定范围内还剩多少浮土格。</summary>
