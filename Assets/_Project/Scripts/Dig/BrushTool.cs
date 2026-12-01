@@ -3,219 +3,193 @@ using UnityEngine;
 namespace SanXingDui.Dig
 {
     /// <summary>
-    /// 刷子工具：把「瞄准点」周围的浮土刷掉。
+    /// 刷子工具：刷掉刷头下面的浮土。
     ///
-    /// 作用点是射线落点，不是刷头模型的位置
-    ///   之前用刷头模型的位置做判定，但刷头在控制器下方 1.2m、前方 0.32m，
-    ///   玩家瞄着 A 点，实际削的是 A 点前方 0.32m 处 ——
-    ///   于是「瞄准了刷不掉、没瞄准反而刷掉了」。
-    ///   现在改成：从手柄沿朝前方向打射线，打到土面哪一点就刷哪一点，
-    ///   打不到土面（没瞄准土）就什么都不做。
+    /// 作用点就是刷头本身
+    ///   判定完全跟着 brushAnchor（BrushVisual/Bristle）走：
+    ///   位置、覆盖尺寸、朝向都取它的。玩家看到刷头压在哪里，就刷哪里。
     ///
-    /// 和铲子的关系
-    ///   铲子靠「铲刃插进土里」判定接触，适合推土这种长距离动作。
-    ///   刷子是精细操作，用瞄准点更符合直觉。
-    ///   切削本身仍然和铲子一样：圆形区域内整片削平，一次到位。
+    /// 和铲子同一套逻辑
+    ///   · 「刷头下沿」是绝对基准，下沿低于土面才削
+    ///   · 单帧最多削 maxDepthPerFrame
+    ///   · 有位移才处理（minMove）
+    ///   · 取范围内最高土面，而不是中心点
+    ///   · 检查探方边界
+    /// 唯一的区别：落点方法换成 BrushLooseSoil（只削浮土格）。
+    /// 方向判定去掉了 —— 刷子往哪个方向擦都能带走浮土。
     ///
-    /// 视觉
-    ///   瞄准时会在落点画一个圆环，明确显示「会刷到这一块」。
+    /// 刷头必须是接近水平的
+    ///   刷头是斜的话，「下沿」会比中心低很多，
+    ///   视觉上已经贴住土面了，判定却还没接触，于是「瞄了刷不掉」；
+    ///   再挪一点角陷进去，又突然刷到 —— 这就是之前时灵时不灵的原因。
+    ///   所以 BrushVisual/Bristle 的倾角要小（10° 左右）。
     /// </summary>
     public class BrushTool : MonoBehaviour
     {
-        [Header("瞄准")]
-        [Tooltip("射线最远距离（米）")]
-        public float aimRange = 4f;
+        [Header("刷头锚点")]
+        [Tooltip("刷头模型。作用范围的位置、尺寸、朝向全部跟随它")]
+        public Transform brushAnchor;
 
-        [Tooltip("刷子作用半径（米）")]
-        public float brushRadius = 0.10f;
+        [Header("兜底（未指定锚点时生效）")]
+        public Vector3 brushOffset = new Vector3(0f, -1.206f, 0.323f);
+        public Vector2 brushSize = new Vector2(0.30f, 0.26f);
 
         [Header("削土")]
         [Tooltip("单帧最多往下削多深（米）")]
         public float maxDepthPerFrame = 0.05f;
 
+        [Tooltip("单次移动小于这个距离不处理（米）")]
+        public float minMove = 0.002f;
+
         [Tooltip("不许刷到探方外")]
         public bool blockOutsideTrench = true;
 
-        [Header("视觉反馈")]
-        [Tooltip("瞄准时在落点显示圆环")]
-        public bool showAimRing = true;
-
-        public Color aimRingColor = new Color(0.35f, 0.95f, 1f, 0.9f);
-
         [Header("调试")]
         public bool drawDebug = false;
+        public bool fileDebug = false;
 
         // ---------- 对外 ----------
         public bool LastFrameBrushed { get; private set; }
         public float LastFrameVolume { get; private set; }
         public Artifact LastArtifact { get; private set; }
-        public bool HasAimPoint { get; private set; }
-        public Vector3 AimPoint { get; private set; }
 
         public System.Action<Vector3, float> OnBrushed;
         public System.Action<Artifact> OnArtifactCleared;
 
         // ---------- 运行时 ----------
+        Vector3 _lastTip;
+        bool _hasLast;
         SoilLayer _soil;
-        LineRenderer _ring;
-        static Material _ringMat;
 
-        void Awake() { BuildRing(); }
+        // ---------------- 几何 ----------------
 
-        void OnDisable()
+        /// <summary>刷头中心的世界坐标。</summary>
+        public Vector3 BrushWorldCenter =>
+            brushAnchor != null ? brushAnchor.position : transform.TransformPoint(brushOffset);
+
+        /// <summary>
+        /// 刷头最低点（「刷毛面」）的世界高度。
+        /// 取四个角的最小 Y，这样刷头有轻微倾角时也以最低处为准。
+        /// </summary>
+        public float BrushBottomY
         {
-            if (_ring != null) _ring.enabled = false;
+            get
+            {
+                if (brushAnchor == null) return BrushWorldCenter.y;
+
+                Vector3 c = brushAnchor.position;
+                Vector3 rx = brushAnchor.right * (brushAnchor.lossyScale.x * 0.5f);
+                Vector3 rz = brushAnchor.forward * (brushAnchor.lossyScale.z * 0.5f);
+
+                float m = (c + rx + rz).y;
+                m = Mathf.Min(m, (c + rx - rz).y);
+                m = Mathf.Min(m, (c - rx + rz).y);
+                m = Mathf.Min(m, (c - rx - rz).y);
+                return m;
+            }
         }
+
+        /// <summary>刷头在 XZ 平面上的覆盖尺寸。</summary>
+        public Vector2 EffectiveFootprintSize
+        {
+            get
+            {
+                if (brushAnchor == null) return brushSize;
+
+                Vector3 sx = brushAnchor.right * brushAnchor.lossyScale.x;
+                Vector3 sz = brushAnchor.forward * brushAnchor.lossyScale.z;
+
+                float w = new Vector2(sx.x, sx.z).magnitude;
+                float d = new Vector2(sz.x, sz.z).magnitude;
+
+                return new Vector2(Mathf.Max(0.01f, w), Mathf.Max(0.01f, d));
+            }
+        }
+
+        /// <summary>刷头在 XZ 上的朝向角（绕世界 Y）。</summary>
+        public float BrushYawDegrees
+        {
+            get
+            {
+                Vector3 f = brushAnchor != null ? brushAnchor.forward : transform.forward;
+                f.y = 0f;
+                if (f.sqrMagnitude < 1e-6f) return 0f;
+                f.Normalize();
+                return Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+            }
+        }
+
+        // ---------------- 主循环 ----------------
+
+        void Awake() { _hasLast = false; }
 
         void Update()
         {
-            LastFrameBrushed = false;
-            LastFrameVolume = 0f;
-            LastArtifact = null;
-            HasAimPoint = false;
+            Vector3 tip = BrushWorldCenter;
 
-            var soil = FindSoil();
-            if (soil == null) { Ring(false); return; }
-
-            // ① 瞄准：从手柄沿朝前方向找与土面的交点
-            if (!TryAim(soil, out Vector3 hit)) { Ring(false); return; }
-
-            HasAimPoint = true;
-            AimPoint = hit;
-
-            Vector3 c = new Vector3(hit.x, 0f, hit.z);
-
-            if (blockOutsideTrench && TrenchSpace.Configured &&
-                !TrenchSpace.IsInsideDigArea(c))
+            if (!_hasLast)
             {
-                Ring(false);
+                _lastTip = tip;
+                _hasLast = true;
                 return;
             }
 
-            Ring(true);
+            LastFrameBrushed = false;
+            LastFrameVolume = 0f;
+            LastArtifact = null;
 
-            var size = new Vector2(brushRadius * 2f, brushRadius * 2f);
-            float surfaceY = soil.GetMaxHeightInArea(c, size, 0f);
+            if ((tip - _lastTip).sqrMagnitude >= minMove * minMove)
+                Process(tip);
 
-            // ② 削到哪
-            //    有文物 -> 削到器物真实表面
-            //    没文物 -> 只削单帧限深
-            float floorY = Mathf.Max(surfaceY - maxDepthPerFrame, soil.BottomWorldY);
+            _lastTip = tip;
+        }
 
-            var art = ArtifactRegistry.FindAt(c);
-            if (art != null)
-            {
-                float artY = art.ProtectFloorYAt(c);
+        void Process(Vector3 tip)
+        {
+            var soil = FindSoil();
+            if (soil == null) return;
 
-                // ProtectFloorYAt 在「浮土还没清完」时会额外加上 overburdenThickness，
-                // 那是给铲子用的保护高度（不让人挖穿浮土层）。
-                // 刷子的任务恰恰就是削掉这层浮土，所以要把这个偏移减回去，
-                // 否则每次都会在器物表面上方留 3.5cm 的土，怎么刷都刷不掉。
-                if (!art.OverburdenCleared)
-                    artY -= art.overburdenThickness;
+            Vector3 centerXZ = new Vector3(tip.x, 0f, tip.z);
 
-                // 覆盖范围外会返回 -∞，写进高度场会让包围盒非法
-                if (!float.IsNaN(artY) && !float.IsInfinity(artY))
-                    floorY = Mathf.Max(artY, soil.BottomWorldY);
-            }
+            if (blockOutsideTrench && TrenchSpace.Configured &&
+                !TrenchSpace.IsInsideDigArea(centerXZ))
+                return;
 
+            Vector2 footprint = EffectiveFootprintSize;
+            float surfaceY = soil.GetMaxHeightInArea(centerXZ, footprint, BrushYawDegrees);
+            float brushBottom = BrushBottomY;
+
+            // 刷毛面没碰到土，不削
+            if (brushBottom >= surfaceY) return;
+
+            float floorY = Mathf.Max(brushBottom, surfaceY - maxDepthPerFrame);
+            floorY = Mathf.Max(floorY, soil.BottomWorldY);
             if (floorY >= surfaceY) return;
 
-            // ③ 圆形区域整片削平（只作用于浮土格）
-            float removed = soil.BrushLooseSoil(c, size, 0f, floorY, maxDepthPerFrame);
+            float removed = soil.BrushLooseSoil(centerXZ, footprint, BrushYawDegrees,
+                                               floorY, maxDepthPerFrame);
             if (removed <= 0f) return;
 
             LastFrameBrushed = true;
             LastFrameVolume = removed;
-            LastArtifact = art;
+            LastArtifact = ArtifactRegistry.FindAt(centerXZ);
 
-            OnBrushed?.Invoke(c, removed);
+            OnBrushed?.Invoke(centerXZ, removed);
 
-            // ④ 这一片浮土刷光了就收尾
             if (LastArtifact != null && !LastArtifact.OverburdenCleared)
             {
-                if (soil.LooseCountInArea(c, size * 1.6f) <= 0)
+                if (soil.LooseCountInArea(centerXZ, footprint * 1.6f) <= 0)
                 {
                     LastArtifact.ClearOverburden();
                     OnArtifactCleared?.Invoke(LastArtifact);
                 }
             }
-        }
 
-        /// <summary>
-        /// 沿手柄朝向找与土面的交点。
-        /// 用高度场步进而不是 Physics.Raycast：
-        /// 探方有竖直侧壁，射线会先撞墙，拿到的是墙面不是玩家看着的地面。
-        /// </summary>
-        bool TryAim(SoilLayer soil, out Vector3 hit)
-        {
-            hit = default;
-            Vector3 o = transform.position;
-            Vector3 d = transform.forward;
-            if (d.sqrMagnitude < 1e-6f) return false;
-
-            const int Steps = 32;
-            for (int i = 1; i <= Steps; i++)
+            if (drawDebug)
             {
-                float t = aimRange * i / Steps;
-                Vector3 p = o + d * t;
-                float h = soil.GetHeightAt(new Vector3(p.x, 0f, p.z));
-                if (p.y <= h)
-                {
-                    hit = new Vector3(p.x, h, p.z);
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        // ---------------- 瞄准圆环 ----------------
-
-        void BuildRing()
-        {
-            if (!showAimRing) return;
-
-            var go = new GameObject("~BrushAimRing");
-            go.transform.SetParent(null, false);
-
-            _ring = go.AddComponent<LineRenderer>();
-            _ring.useWorldSpace = true;
-            _ring.loop = true;
-            _ring.positionCount = 32;
-            _ring.widthMultiplier = 0.006f;
-            _ring.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            _ring.receiveShadows = false;
-            _ring.startColor = aimRingColor;
-            _ring.endColor = aimRingColor;
-
-            if (_ringMat == null)
-            {
-                var sh = Shader.Find("Sprites/Default");
-                if (sh == null) sh = Shader.Find("Unlit/Color");
-                if (sh != null) _ringMat = new Material(sh) { hideFlags = HideFlags.HideAndDontSave };
-            }
-            if (_ringMat != null) _ring.sharedMaterial = _ringMat;
-
-            _ring.enabled = false;
-        }
-
-        void Ring(bool on)
-        {
-            if (_ring == null) return;
-            if (_ring.enabled != on) _ring.enabled = on;
-            if (!on) return;
-
-            var soil = FindSoil();
-            if (soil == null) { _ring.enabled = false; return; }
-
-            const int Seg = 32;
-            for (int i = 0; i < Seg; i++)
-            {
-                float a = i * Mathf.PI * 2f / Seg;
-                float x = AimPoint.x + Mathf.Cos(a) * brushRadius;
-                float z = AimPoint.z + Mathf.Sin(a) * brushRadius;
-                float y = soil.GetHeightAt(new Vector3(x, 0f, z)) + 0.006f;
-                _ring.SetPosition(i, new Vector3(x, y, z));
+                Debug.DrawRay(centerXZ, Vector3.up * 0.25f, Color.cyan);
+                Debug.DrawRay(centerXZ, new Vector3(footprint.x * 0.5f, 0f, 0f), Color.cyan);
+                Debug.DrawRay(centerXZ, new Vector3(0f, 0f, footprint.y * 0.5f), Color.cyan);
             }
         }
 
@@ -228,10 +202,9 @@ namespace SanXingDui.Dig
 
         void OnDrawGizmosSelected()
         {
-            if (!HasAimPoint) return;
-            Gizmos.color = aimRingColor;
-            Gizmos.DrawWireSphere(AimPoint, brushRadius);
-            Debug.DrawRay(transform.position, transform.forward * aimRange, Color.yellow);
+            Gizmos.color = new Color(0.4f, 0.9f, 1f, 0.85f);
+            Gizmos.DrawWireCube(brushAnchor != null ? brushAnchor.position : BrushWorldCenter,
+                new Vector3(EffectiveFootprintSize.x, 0.005f, EffectiveFootprintSize.y));
         }
     }
 }
