@@ -855,6 +855,50 @@ namespace SanXingDui.Dig
         /// <summary>还剩多少浮土格（0 表示清干净了）。</summary>
         public int LooseCount => _looseCount;
 
+        /// <summary>
+        /// 找离给定点最近的浮土格。searchRadius 内没有就返回 false。
+        ///
+        /// 用途：刷头差一点点就能碰上浮土时，不必让玩家精确对准 ——
+        /// 在附近找一块最近的浮土直接刷，手感会宽容很多。
+        /// </summary>
+        public bool FindNearestLoose(Vector3 worldPoint, float searchRadius, out Vector3 result)
+        {
+            result = worldPoint;
+            EnsureBuilt();
+            if (_loose == null || _looseCount == 0) return false;
+
+            int n = resolution;
+            int gr = Mathf.Max(1, Mathf.CeilToInt(searchRadius / _cell));
+
+            int ci = Mathf.RoundToInt((worldPoint.x - _origin.x) / _cell);
+            int cj = Mathf.RoundToInt((worldPoint.z - _origin.z) / _cell);
+
+            float best = float.MaxValue;
+            bool found = false;
+
+            int i0 = Mathf.Max(0, ci - gr), i1 = Mathf.Min(n - 1, ci + gr);
+            int j0 = Mathf.Max(0, cj - gr), j1 = Mathf.Min(n - 1, cj + gr);
+
+            for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                if (!_loose[i, j]) continue;
+
+                float wx = _origin.x + i * _cell;
+                float wz = _origin.z + j * _cell;
+                float dx = wx - worldPoint.x;
+                float dz = wz - worldPoint.z;
+                float d2 = dx * dx + dz * dz;
+                if (d2 > searchRadius * searchRadius) continue;
+                if (d2 >= best) continue;
+
+                best = d2;
+                result = new Vector3(wx, 0f, wz);
+                found = true;
+            }
+            return found;
+        }
+
         /// <summary>统计指定范围内还剩多少浮土格。</summary>
         public int LooseCountInArea(Vector3 worldCenterXZ, Vector2 size)
         {

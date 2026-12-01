@@ -24,12 +24,25 @@ namespace SanXingDui.Dig
         public Vector3 brushOffset = new Vector3(0f, -0.155f, 0.135f);
         public float brushRadius = 0.08f;
 
+        [Header("吸附（差一点就自动对准最近的浮土）")]
+        [Tooltip("刷头附近这个距离内有浮土，就自动吸过去刷（米）")]
+        public float looseSnapRadius = 0.8f;
+
+        [Header("瞄准（够不到时自动按朝向找浮土）")]
+        [Tooltip("从手柄沿朝向前方打射线的最大距离（米）")]
+        public float aimRange = 3.5f;
+
         [Header("削土")]
         [Tooltip("刷头每帧最多削掉多深（米）")]
         public float maxDepthPerFrame = 0.015f;
 
         [Header("调试")]
         public bool drawDebug = false;
+
+        [Tooltip("把刷子每帧的判断结果写到工程根目录 brush-debug.txt，用于排查「刷不动」")]
+        public bool fileDebug = false;
+
+        float _dbgTimer;
 
         // ---------- 对外 ----------
         public bool LastFrameBrushed { get; private set; }
@@ -67,20 +80,59 @@ namespace SanXingDui.Dig
             Vector3 tip = BrushWorldCenter;
             Vector3 c = new Vector3(tip.x, 0f, tip.z);
 
-            // 不判高度，只判 XZ 是否压在浮土上。
-            //
-            // 之前加过「刷头不能比土面高太多」的门槛，但那会一直挡住：
-            // 刷子挂在控制器下方 1.02m，玩家正常握持时刷头离地还有 0.34m，
-            // 而门槛只有 0.2m —— 于是怎么刷都没反应。
-            // 刷子本来就不该有铲子那种「必须插进土里」的约束，
-            // 浮土标记本身就是唯一需要的判定。
-            float surface = soil.GetHeightAt(c);
-
             float radius = EffectiveRadius;
             Vector2 size = new Vector2(radius * 2f, radius * 2f);
 
+            // 作用点：先用刷头正下方；那里没浮土就沿手柄朝向找。
+            //
+            // 为什么要加这个
+            //   文物在地面下 3~4m 远的地方，刷头只垂在手前 0.35m。
+            //   玩家得整个人走到文物正上方才刷得到，实际上根本走不到，
+            //   于是「有浮土、有刷子、但怎么刷都没反应」。
+            //   改成：刷头底下没浮土时，从手柄沿朝前方向打一条射线，
+            //   命中土层就刷命中点 —— 看着浮土刷就行。
+            int looseHere = soil.LooseCountInArea(c, size);
+
+            // ① 刷头附近有浮土就自动吸过去（容错，避免「差一点就刷不到」）
+            if (looseHere <= 0 && soil.FindNearestLoose(c, looseSnapRadius, out Vector3 snapped))
+            {
+                int ns = soil.LooseCountInArea(snapped, size);
+                if (ns > 0) { c = snapped; looseHere = ns; }
+            }
+
+            // ② 还没找到：手柄朝向 -> 相机朝向
+            if (looseHere <= 0 && TryAimFrom(transform.position, transform.forward, soil, out Vector3 aim1))
+            {
+                int n1 = soil.LooseCountInArea(new Vector3(aim1.x, 0f, aim1.z), size);
+                if (n1 > 0) { c = new Vector3(aim1.x, 0f, aim1.z); looseHere = n1; }
+            }
+
+            if (looseHere <= 0)
+            {
+                var cam = Camera.main;
+                if (cam != null && TryAimFrom(cam.transform.position, cam.transform.forward, soil, out Vector3 aim2))
+                {
+                    int n2 = soil.LooseCountInArea(new Vector3(aim2.x, 0f, aim2.z), size);
+                    if (n2 > 0) { c = new Vector3(aim2.x, 0f, aim2.z); looseHere = n2; }
+                }
+            }
+
+            float surface = soil.GetHeightAt(c);
+
             // 判定：这块是浮土吗？不是就不管
-            if (soil.LooseCountInArea(c, size) <= 0) return;
+            if (fileDebug)
+            {
+                _dbgTimer += Time.deltaTime;
+                if (_dbgTimer >= 0.25f)
+                {
+                    _dbgTimer = 0f;
+                    Dbg($"tip={tip} c={c} surface={surface:F3} " +
+                        $"radius={radius:F3} looseHere={looseHere} looseTotal={soil.LooseCount} " +
+                        $"soil={soil.name} anchor={(brushAnchor != null ? brushAnchor.name : "null")}");
+                }
+            }
+
+            if (looseHere <= 0) return;
 
             // 削到哪：文物表面；没文物就削到当前土面下 maxDepthPerFrame
             float floorY = surface - maxDepthPerFrame;
@@ -126,6 +178,48 @@ namespace SanXingDui.Dig
                 Debug.DrawRay(c, new Vector3(radius, 0f, 0f), Color.cyan);
                 Debug.DrawRay(c, new Vector3(0f, 0f, radius), Color.cyan);
             }
+        }
+
+        /// <summary>
+        /// 沿朝向射线找到与土面的交点（用高度场步进求交）。
+        ///
+        /// 为什么不用 Physics.Raycast
+        ///   探方四周有竖直侧壁，水平射线会先撞墙（实测在 3.3m 处命中侧壁），
+        ///   拿到的点是墙面上的一点，不是玩家看着的土面。
+        ///   直接跟高度场比较 y，可以稳定拿到「视线落在土地上的位置」。
+        /// </summary>
+        bool TryAimFrom(Vector3 origin, Vector3 dir, SoilLayer soil, out Vector3 point)
+        {
+            point = default;
+            if (dir.sqrMagnitude < 1e-6f) return false;
+
+            const int Steps = 24;
+            for (int i = 1; i <= Steps; i++)
+            {
+                float t = aimRange * i / Steps;
+                Vector3 p = origin + dir * t;
+                float h = soil.GetHeightAt(new Vector3(p.x, 0f, p.z));
+                if (p.y <= h)
+                {
+                    point = new Vector3(p.x, h, p.z);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static string _dbgPath;
+        static void Dbg(string msg)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(_dbgPath))
+                    _dbgPath = System.IO.Path.Combine(
+                        System.IO.Directory.GetParent(Application.dataPath).FullName, "brush-debug.txt");
+                System.IO.File.AppendAllText(_dbgPath,
+                    $"{System.DateTime.Now:HH:mm:ss.fff} {msg}\n");
+            }
+            catch { }
         }
 
         SoilLayer FindSoil()
