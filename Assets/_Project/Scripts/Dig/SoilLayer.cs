@@ -774,6 +774,25 @@ namespace SanXingDui.Dig
                 if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
 
                 float cellFloor = floorY;
+                float artSurface = float.NaN;
+
+                // 保护土这一格挖到器物表面时就不再算保护土（颜色回到普通土）。
+                // 否则挖穿了还是深色，看起来像没挖动。
+                if (_loose != null && _loose[i, j])
+                {
+                    var cellPt = new Vector3(_origin.x + i * _cell, 0f, _origin.z + j * _cell);
+                    var artHere = ArtifactRegistry.FindAt(cellPt);
+                    if (artHere != null)
+                    {
+                        float sy = artHere.ProtectFloorYAt(cellPt);
+                        if (!artHere.OverburdenCleared) sy -= artHere.overburdenThickness;
+                        if (!float.IsNaN(sy) && !float.IsInfinity(sy))
+                        {
+                            artSurface = sy;
+                            cellFloor = Mathf.Max(cellFloor, sy);
+                        }
+                    }
+                }
 
                 if (_h[i, j] <= cellFloor) continue;
 
@@ -782,6 +801,14 @@ namespace SanXingDui.Dig
                 removed += (before - cellFloor) * _cell * _cell;
 
                 if (_scraped[i, j]) { _scraped[i, j] = false; _scrapedCount--; }
+
+                // 挖到器物表面 -> 保护土挖完了，取消标记
+                if (_loose != null && _loose[i, j] &&
+                    (float.IsNaN(artSurface) || _h[i, j] <= artSurface + 0.0005f))
+                {
+                    _loose[i, j] = false;
+                    _looseCount--;
+                }
 
                 if (_h[i, j] <= bottomY + 0.0005f && !_cleared[i, j])
                 {
