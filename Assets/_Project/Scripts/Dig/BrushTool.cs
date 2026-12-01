@@ -80,28 +80,28 @@ namespace SanXingDui.Dig
             Vector3 c = new Vector3(head.x, 0f, head.z);
             float r = EffectiveRadius;
 
-            // 唯一判定：刷头范围内有没有浮土。有就直接清掉
+            // 判定一：刷头范围内还有保护土残留？有就直接清掉
             int cleared = soil.ClearLooseAt(c, r);
-            if (cleared <= 0) return;
-
-            LastFrameBrushed = true;
-            LastFrameCleared = cleared;
-            OnBrushed?.Invoke(c, cleared);
-
-            if (drawDebug) Debug.DrawRay(c, Vector3.up * 0.3f, Color.cyan);
-
-            // 这一片的浮土清光了就收尾
-            var all = ArtifactRegistry.All;
-            for (int i = 0; i < all.Count; i++)
+            if (cleared > 0)
             {
-                var a = all[i];
-                if (a == null || a.OverburdenCleared) continue;
-                if (soil.LooseCountInArea(a.transform.position, a.FootprintSize) > 0) continue;
+                LastFrameBrushed = true;
+                LastFrameCleared = cleared;
+                OnBrushed?.Invoke(c, cleared);
+                if (drawDebug) Debug.DrawRay(c, Vector3.up * 0.3f, Color.cyan);
+            }
 
-                LastArtifact = a;
-                a.ClearOverburden();
-                OnArtifactCleared?.Invoke(a);
-                break;
+            // 判定二：刷头下面是器物，而且它的保护土已经铲完了 -> 把浮土刷掉。
+            //
+            // 这一步不能放在 cleared > 0 的分支里：
+            // 手铲把保护土铲干净之后，地上已经没有「浮土格」了，
+            // 再要求 cleared > 0 就永远走不到这里，器物上的浮土也就永远刷不掉。
+            var art = ArtifactRegistry.FindAt(c);
+            if (art != null && !art.OverburdenCleared &&
+                soil.LooseCountInArea(art.transform.position, art.FootprintSize) <= 0)
+            {
+                LastArtifact = art;
+                art.ClearOverburden();
+                OnArtifactCleared?.Invoke(art);
             }
         }
 

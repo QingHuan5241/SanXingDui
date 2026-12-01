@@ -356,19 +356,10 @@ namespace SanXingDui.Dig
                 ? soil.ScoopLooseArea(centerXZ, footprint, BladeYawDegrees, targetFloor)
                 : soil.ScoopArea(centerXZ, footprint, BladeYawDegrees, targetFloor);
 
-            // 洛阳铲把一圈保护土铲干净了，就该弹「已清理」
-            if (targetSoil == TargetSoil.Loose && removed > 0f)
-            {
-                var all = ArtifactRegistry.All;
-                for (int k = 0; k < all.Count; k++)
-                {
-                    var art = all[k];
-                    if (art == null || art.OverburdenCleared) continue;
-                    if (soil.LooseCountInArea(art.transform.position, art.FootprintSize) > 0) continue;
-                    art.ClearOverburden();
-                    break;
-                }
-            }
+            // 手铲把保护土铲掉后，不该顺手把器物上的浮土也收掉。
+            // 浮土是要留给刷子的 —— 铲完保护土应该露出「还盖着浮土的器物」，
+            // 再用刷子刷掉浮土才算清理完成。
+            // 所以这里不调用 ClearOverburden，收尾交给 BrushTool。
 
             // 碰到文物：即使这一下没削掉土（已经削到保护高度了）也要上报，
             // 否则玩家会以为「铲不动了」却不知道是撞到了东西。

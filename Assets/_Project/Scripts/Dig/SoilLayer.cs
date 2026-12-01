@@ -1087,13 +1087,17 @@ namespace SanXingDui.Dig
 
                 // 下限停到器物表面
                 float cellFloor = floorY;
+                float artSurface = float.NaN;
                 var art = ArtifactRegistry.FindAt(cellWorld);
                 if (art != null)
                 {
                     float sy = art.ProtectFloorYAt(cellWorld);
                     if (!art.OverburdenCleared) sy -= art.overburdenThickness;
                     if (!float.IsNaN(sy) && !float.IsInfinity(sy))
+                    {
+                        artSurface = sy;
                         cellFloor = Mathf.Max(cellFloor, sy);
+                    }
                 }
                 cellFloor = Mathf.Max(cellFloor, bottomY);
 
@@ -1105,9 +1109,20 @@ namespace SanXingDui.Dig
 
                 if (_scraped[i, j]) { _scraped[i, j] = false; _scrapedCount--; }
 
-                // 保护土被削掉，不再是浮土
-                _loose[i, j] = false;
-                _looseCount--;
+                // 只有真正削到器物表面，才算这格的保护土铲干净了。
+                //
+                // 之前是无条件取消标记，于是铲刃还悬在器物上方时，
+                // 只削掉薄薄一层就把标记清了，剩下的土变成「普通土」——
+                // 手铲再也铲不动它，刷子也不认它，就成了夹在保护土和器物之间
+                // 那层谁也处理不了的多余土。
+                bool reachedArtifact = float.IsNaN(artSurface) ||
+                                       _h[i, j] <= artSurface + 0.0005f;
+
+                if (reachedArtifact)
+                {
+                    _loose[i, j] = false;
+                    _looseCount--;
+                }
 
                 if (_h[i, j] <= bottomY + 0.0005f && !_cleared[i, j])
                 {

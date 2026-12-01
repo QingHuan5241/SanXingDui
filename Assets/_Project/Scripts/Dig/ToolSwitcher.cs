@@ -3,11 +3,11 @@ using UnityEngine;
 namespace SanXingDui.Dig
 {
     /// <summary>
-    /// 工具切换：铲子 / 洛阳铲 / 刷子，同一时间只启用一个。
+    /// 工具切换：铲子 / 手铲 / 刷子，同一时间只启用一个。
     ///
     /// 三把工具的分工
-    ///   铲子   ShovelBlade(targetSoil=Normal)  铲普通土，碰到保护土会被挡住
-    ///   洛阳铲 ShovelBlade(targetSoil=Loose)   只铲文物周围那圈保护土
+    ///   铲子   ShovelBlade(targetSoil=Normal)  挖普通土，碰到保护土会被挡住
+    ///   手铲   ShovelBlade(targetSoil=Loose)   只铲文物周围那圈保护土
     ///   刷子   BrushTool                        碰到浮土直接清除
     ///
     /// 为什么互斥
@@ -19,18 +19,21 @@ namespace SanXingDui.Dig
     /// </summary>
     public class ToolSwitcher : MonoBehaviour
     {
-        public enum Tool { Shovel, Luoyang, Brush }
+        public enum Tool { Shovel, HandShovel, Brush }
 
         [Header("要切换的组件")]
         public ShovelBlade shovel;
-        public ShovelBlade luoyang;
+
+        [Tooltip("手铲：和铲子同一套逻辑，只是 targetSoil = Loose")]
+        public ShovelBlade handShovel;
+
         public BrushTool brush;
 
         [Header("铲子的视觉模型")]
         public Transform[] shovelVisuals;
 
-        [Header("洛阳铲的视觉模型")]
-        public Transform[] luoyangVisuals;
+        [Header("手铲的视觉模型")]
+        public Transform[] handShovelVisuals;
 
         [Header("刷子的视觉模型")]
         public Transform[] brushVisuals;
@@ -56,13 +59,13 @@ namespace SanXingDui.Dig
             if (Input.GetKeyDown(switchKey)) Next();
         }
 
-        /// <summary>按 铲子 -> 洛阳铲 -> 刷子 -> 铲子 循环。</summary>
+        /// <summary>按 铲子 -> 手铲 -> 刷子 -> 铲子 循环。</summary>
         public void Next()
         {
             switch (current)
             {
-                case Tool.Shovel: current = Tool.Luoyang; break;
-                case Tool.Luoyang: current = Tool.Brush; break;
+                case Tool.Shovel: current = Tool.HandShovel; break;
+                case Tool.HandShovel: current = Tool.Brush; break;
                 default: current = Tool.Shovel; break;
             }
             Apply();
@@ -82,15 +85,15 @@ namespace SanXingDui.Dig
             _applied = true;
 
             bool shovelOn = current == Tool.Shovel;
-            bool lyOn = current == Tool.Luoyang;
+            bool handOn = current == Tool.HandShovel;
             bool brushOn = current == Tool.Brush;
 
             if (shovel != null) shovel.enabled = shovelOn;
-            if (luoyang != null) luoyang.enabled = lyOn;
+            if (handShovel != null) handShovel.enabled = handOn;
             if (brush != null) brush.enabled = brushOn;
 
             SetGroupActive(shovelVisuals, shovelOn);
-            SetGroupActive(luoyangVisuals, lyOn);
+            SetGroupActive(handShovelVisuals, handOn);
             SetGroupActive(brushVisuals, brushOn);
 
             if (logSwitch)
@@ -102,7 +105,7 @@ namespace SanXingDui.Dig
             switch (t)
             {
                 case Tool.Shovel: return "铲子";
-                case Tool.Luoyang: return "洛阳铲";
+                case Tool.HandShovel: return "手铲";
                 default: return "刷子";
             }
         }
