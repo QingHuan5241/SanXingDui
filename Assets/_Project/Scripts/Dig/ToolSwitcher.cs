@@ -5,17 +5,17 @@ namespace SanXingDui.Dig
     /// <summary>
     /// 工具切换：铲子 / 手铲 / 刷子，同一时间只启用一个。
     ///
-    /// 三把工具的分工
-    ///   铲子   ShovelBlade(targetSoil=Normal)  挖普通土，碰到保护土会被挡住
-    ///   手铲   ShovelBlade(targetSoil=Loose)   只铲文物周围那圈保护土
-    ///   刷子   BrushTool                        碰到浮土直接清除
+    /// 分工
+    ///   铲子   ShovelBlade  铲面 0.30 x 0.26，挖普通土和保护土
+    ///   手铲   ShovelBlade  铲面 0.15 x 0.13（一半），同样挖两种土，适合精细清理
+    ///   刷子   BrushTool    只处理浮土
+    ///
+    /// 两把铲子是同一个组件，区别只在铲面尺寸和模型。
+    /// 保护土只是颜色不同的土，谁都能铲；铲到时仍会弹「发现文物」提示。
+    /// 真正只归刷子的是浮土（Artifact/Overburden 那层）。
     ///
     /// 为什么互斥
     ///   三把工具都响应手柄移动。同时启用会一次触发多个效果，行为混乱。
-    ///
-    /// 视觉模型
-    ///   每把工具通常由多个子物体组成（杆、头），所以用数组管理，
-    ///   切换时整组一起显示/隐藏，并一并处理父级容器。
     /// </summary>
     public class ToolSwitcher : MonoBehaviour
     {
@@ -24,7 +24,7 @@ namespace SanXingDui.Dig
         [Header("要切换的组件")]
         public ShovelBlade shovel;
 
-        [Tooltip("手铲：和铲子同一套逻辑，只是 targetSoil = Loose")]
+        [Tooltip("手铲：同一个组件，铲面尺寸是铲子的一半")]
         public ShovelBlade handShovel;
 
         public BrushTool brush;

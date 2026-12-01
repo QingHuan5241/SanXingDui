@@ -7,17 +7,16 @@ namespace SanXingDui.Dig
     /// <summary>
     /// 三把工具分工回归测试（手动运行）。
     ///
-    /// 分工
-    ///   铲子   ShovelBlade(targetSoil=Normal)  挖普通土，碰到保护土不动
-    ///   手铲   ShovelBlade(targetSoil=Loose)   只铲保护土
-    ///   刷子   BrushTool                        碰到浮土直接清除
+    /// 现在的设计
+    ///   保护土只是颜色不同的土，铲子和手铲都能铲，铲到时仍弹「发现文物」。
+    ///   真正只归刷子的是浮土（Artifact/Overburden 那层）。
     ///
     /// 期望
-    ///   ① 铲子铲保护土   0
+    ///   ① 铲子铲保护土   > 0，并上报文物
     ///   ② 手铲铲保护土   > 0
-    ///   ③ 手铲铲普通土   0
-    ///   ④ 铲子铲普通土   > 0
-    ///   切换循环：铲子 -> 手铲 -> 刷子 -> 铲子
+    ///   ③ 手铲覆盖面积   约为铲子的 1/4
+    ///   ④ 两把铲子都不碰浮土（Overburden 保持可见）
+    ///   ⑤ 切换           铲子 -> 手铲 -> 刷子 -> 铲子
     ///
     /// 用法：挂到场景里任意空物体，进 Play 看 Console。平时不要挂。
     /// </summary>
@@ -34,26 +33,31 @@ namespace SanXingDui.Dig
 
             var sw = right.GetComponent<ToolSwitcher>();
             var a = arts[0];
-            Vector3 loosePt = new Vector3(a.transform.position.x, 0f, a.transform.position.z);
-            Vector3 soilPt = new Vector3(loosePt.x - 1.0f, 0f, loosePt.z);
+            Vector3 c = new Vector3(a.transform.position.x, 0f, a.transform.position.z);
 
-            Debug.Log($"[TT] 保护土点 IsLoose={soil.IsLooseAt(loosePt)}  普通土点 IsLoose={soil.IsLooseAt(soilPt)}");
-            Debug.Log($"[TT] 保护土格数={soil.LooseCount}");
+            Debug.Log($"[TT] 保护土格={soil.LooseCount} 该点IsLoose={soil.IsLooseAt(c)}");
 
-            var size = new Vector2(0.20f, 0.20f);
+            // 铲面尺寸对比
+            if (sw.shovel != null && sw.handShovel != null)
+            {
+                Vector2 big = sw.shovel.EffectiveFootprintSize;
+                Vector2 small = sw.handShovel.EffectiveFootprintSize;
+                float ratio = (small.x * small.y) / Mathf.Max(0.0001f, big.x * big.y);
+                Debug.Log($"[TT] 铲面 铲子={big.x:F3}x{big.y:F3} 手铲={small.x:F3}x{small.y:F3} " +
+                          $"面积比={ratio:F2} 期望约0.25 {(ratio > 0.15f && ratio < 0.4f ? "通过" : "失败")}");
+            }
 
-            float s1 = soil.ScoopArea(loosePt, size, 0f, -0.40f);
-            Debug.Log($"[TT] ①铲子铲保护土   {s1 * 1e6f:F0}cm3 期望0   {(s1 <= 0f ? "通过" : "失败")}");
+            var size = new Vector2(0.30f, 0.26f);
 
-            float s2 = soil.ScoopLooseArea(loosePt, size, 0f, -0.40f);
-            Debug.Log($"[TT] ②手铲铲保护土   {s2 * 1e6f:F0}cm3 期望>0 {(s2 > 0f ? "通过" : "失败")}");
-            Debug.Log($"[TT]   铲完 IsLoose={soil.IsLooseAt(loosePt)} 保护土格={soil.LooseCount} 土面={soil.GetHeightAt(loosePt):F4}");
+            float s1 = soil.ScoopArea(c, size, 0f, -0.35f);
+            Debug.Log($"[TT] ①铲子铲保护土 {s1 * 1e6f:F0}cm3 期望>0 {(s1 > 0f ? "通过" : "失败")} " +
+                      $"上报文物={(soil.LastScoopArtifact != null ? soil.LastScoopArtifact.displayName : "null")}");
 
-            float s3 = soil.ScoopLooseArea(soilPt, size, 0f, -0.40f);
-            Debug.Log($"[TT] ③手铲铲普通土   {s3 * 1e6f:F0}cm3 期望0   {(s3 <= 0f ? "通过" : "失败")}");
+            float s2 = soil.ScoopArea(c, size, 0f, -0.35f);
+            Debug.Log($"[TT] ②继续铲 {s2 * 1e6f:F0}cm3 保护土格={soil.LooseCount}");
 
-            float s4 = soil.ScoopArea(soilPt, size, 0f, -0.40f);
-            Debug.Log($"[TT] ④铲子铲普通土   {s4 * 1e6f:F0}cm3 期望>0 {(s4 > 0f ? "通过" : "失败")}");
+            Debug.Log($"[TT] ④浮土还在={(a.OverburdenCleared == false)} " +
+                      $"期望True {(a.OverburdenCleared == false ? "通过" : "失败")}");
 
             yield return null;
             for (int k = 0; k < 3; k++)
@@ -62,9 +66,9 @@ namespace SanXingDui.Dig
                 yield return null;
                 var hv = right.transform.Find("HandShovelVisual");
                 Debug.Log($"[TT] 切换 current={sw.current} " +
-                          $"铲子={(sw.shovel != null && sw.shovel.enabled)} " +
+                          $"铲子={sw.shovel.enabled} " +
                           $"手铲={(sw.handShovel != null && sw.handShovel.enabled)} " +
-                          $"刷子={(sw.brush != null && sw.brush.enabled)} " +
+                          $"刷子={sw.brush.enabled} " +
                           $"手铲模型={(hv != null && hv.gameObject.activeSelf)}");
             }
 

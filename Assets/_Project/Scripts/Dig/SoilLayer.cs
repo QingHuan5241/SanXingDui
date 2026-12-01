@@ -745,31 +745,22 @@ namespace SanXingDui.Dig
             for (int j = j0; j <= j1; j++)
             for (int i = i0; i <= i1; i++)
             {
-                // 浮土是「另一种土」，只归刷子处理。
+                // 保护土只是一种「颜色不同的土」，铲子和手铲都能铲。
                 //
-                // 这样两种土就彻底分开了：
-                //   铲子 -> ScoopArea      只动普通土
-                //   刷子 -> BrushLooseSoil 只动浮土
-                // 两边切削机制完全一样（区域、限深、边界），
-                // 区别只在「各自认哪种土」。
-                // 副作用正好是想要的：铲到文物上方会被浮土挡住，
-                // 玩家只能换刷子 —— 这就是「保护」的实现方式。
-                if (_loose != null && _loose[i, j])
+                // 之前它靠标记挡住铲子来「保护」文物，现在改成只做颜色区分：
+                // 谁来铲都行，但铲到这一格时仍然上报文物，
+                // 让工具弹出「发现文物」的提示 —— 玩家知道下面是器物。
+                //
+                // 真正不能动的是浮土（Artifact/Overburden 那层），它只归刷子。
+                if (_loose != null && _loose[i, j] && !LastScoopBlockedByArtifact)
                 {
-                    // 被浮土挡住 = 这下面有文物。
-                    // 上报给铲子，让它弹「发现文物，请改用小工具」的提示，
-                    // 否则玩家只会觉得「铲不动了」却不知道为什么。
-                    if (!LastScoopBlockedByArtifact)
+                    var hit = ArtifactRegistry.FindAt(
+                        new Vector3(_origin.x + i * _cell, 0f, _origin.z + j * _cell));
+                    if (hit != null)
                     {
-                        var hit = ArtifactRegistry.FindAt(
-                            new Vector3(_origin.x + i * _cell, 0f, _origin.z + j * _cell));
-                        if (hit != null)
-                        {
-                            LastScoopBlockedByArtifact = true;
-                            LastScoopArtifact = hit;
-                        }
+                        LastScoopBlockedByArtifact = true;
+                        LastScoopArtifact = hit;
                     }
-                    continue;
                 }
 
                 // 该顶点相对铲面中心的偏移
@@ -1028,118 +1019,6 @@ namespace SanXingDui.Dig
                 found = true;
             }
             return found;
-        }
-
-        /// <summary>
-        /// 和 ScoopArea 完全一样，但只处理浮土（保护土），普通土一律跳过。
-        ///
-        /// 给洛阳铲用：洛阳铲能铲掉文物周围的保护土层，普通土留给铲子。
-        /// 保护土被削掉以后就不再是浮土了（取消标记），
-        /// 之后用普通铲子也能继续往下挖。
-        ///
-        /// 下限停在器物表面：器物是硬物，铲子到那儿自然铲不下去，
-        /// 也避免把土挖到器物以下让器物悬空。
-        /// </summary>
-        public float ScoopLooseArea(Vector3 worldCenterXZ, Vector2 size, float yawDegrees, float cutFloorY)
-        {
-            EnsureBuilt();
-            if (_h == null || _loose == null || size.x <= 0f || size.y <= 0f) return 0f;
-
-            int n = resolution;
-
-            float halfW = size.x * 0.5f;
-            float halfD = size.y * 0.5f;
-            float radius = Mathf.Sqrt(halfW * halfW + halfD * halfD);
-
-            int i0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.x - radius - _origin.x) / _cell), 0, n - 1);
-            int i1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.x + radius - _origin.x) / _cell), 0, n - 1);
-            int j0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.z - radius - _origin.z) / _cell), 0, n - 1);
-            int j1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.z + radius - _origin.z) / _cell), 0, n - 1);
-
-            if (i0 > i1 || j0 > j1) return 0f;
-
-            float floorY = Mathf.Max(cutFloorY, bottomY);
-            if (float.IsNaN(floorY) || float.IsInfinity(floorY)) return 0f;
-
-            float rad = -yawDegrees * Mathf.Deg2Rad;
-            float cos = Mathf.Cos(rad);
-            float sin = Mathf.Sin(rad);
-
-            float removed = 0f;
-            bool anyCleared = false;
-
-            LastScoopBlockedByArtifact = false;
-            LastScoopArtifact = null;
-
-            for (int j = j0; j <= j1; j++)
-            for (int i = i0; i <= i1; i++)
-            {
-                if (!_loose[i, j]) continue;        // 只处理保护土
-
-                float dx = (_origin.x + i * _cell) - worldCenterXZ.x;
-                float dz = (_origin.z + j * _cell) - worldCenterXZ.z;
-
-                float lx = dx * cos - dz * sin;
-                float lz = dx * sin + dz * cos;
-                if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
-
-                Vector3 cellWorld = new Vector3(_origin.x + i * _cell, 0f, _origin.z + j * _cell);
-
-                // 下限停到器物表面
-                float cellFloor = floorY;
-                float artSurface = float.NaN;
-                var art = ArtifactRegistry.FindAt(cellWorld);
-                if (art != null)
-                {
-                    float sy = art.ProtectFloorYAt(cellWorld);
-                    if (!art.OverburdenCleared) sy -= art.overburdenThickness;
-                    if (!float.IsNaN(sy) && !float.IsInfinity(sy))
-                    {
-                        artSurface = sy;
-                        cellFloor = Mathf.Max(cellFloor, sy);
-                    }
-                }
-                cellFloor = Mathf.Max(cellFloor, bottomY);
-
-                if (_h[i, j] <= cellFloor) continue;
-
-                float before = _h[i, j];
-                _h[i, j] = cellFloor;
-                removed += (before - cellFloor) * _cell * _cell;
-
-                if (_scraped[i, j]) { _scraped[i, j] = false; _scrapedCount--; }
-
-                // 只有真正削到器物表面，才算这格的保护土铲干净了。
-                //
-                // 之前是无条件取消标记，于是铲刃还悬在器物上方时，
-                // 只削掉薄薄一层就把标记清了，剩下的土变成「普通土」——
-                // 手铲再也铲不动它，刷子也不认它，就成了夹在保护土和器物之间
-                // 那层谁也处理不了的多余土。
-                bool reachedArtifact = float.IsNaN(artSurface) ||
-                                       _h[i, j] <= artSurface + 0.0005f;
-
-                if (reachedArtifact)
-                {
-                    _loose[i, j] = false;
-                    _looseCount--;
-                }
-
-                if (_h[i, j] <= bottomY + 0.0005f && !_cleared[i, j])
-                {
-                    _cleared[i, j] = true;
-                    _clearedCount++;
-                    anyCleared = true;
-                }
-            }
-
-            if (removed <= 0f) return 0f;
-
-            _dirtyVerts = true;
-            _dirtyTris = true;              // 保护土被铲掉了 -> 子网格要重分
-            Version++;
-            if (!anyCleared) _colliderDirty = true;
-
-            return removed;
         }
 
         /// <summary>

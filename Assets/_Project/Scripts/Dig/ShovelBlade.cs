@@ -23,12 +23,10 @@ namespace SanXingDui.Dig
     [ExecuteAlways]
     public class ShovelBlade : MonoBehaviour
     {
-        /// <summary>这个工具处理哪种土。</summary>
+        /// <summary>兼容旧场景数据。现在两种土都能铲，这个枚举不影响行为。</summary>
         public enum TargetSoil
         {
-            /// <summary>普通土。铲子用，碰到保护土会被挡住。</summary>
             Normal = 0,
-            /// <summary>保护土/浮土。洛阳铲用，只铲文物周围那圈土。</summary>
             Loose = 1,
         }
 
@@ -67,9 +65,7 @@ namespace SanXingDui.Dig
         public float maxDepthPerFrame = 0.05f;
 
         [Header("土层")]
-        [Tooltip("这个工具处理哪种土。\n" +
-                 "Normal = 普通土（铲子，遇到保护土会被挡住）\n" +
-                 "Loose  = 保护土/浮土（洛阳铲，只铲文物周围那圈土）")]
+        [Tooltip("兼容旧场景数据。现在两种土都能铲，这个字段不影响切削。")]
         public TargetSoil targetSoil = TargetSoil.Normal;
 
         public LayerMask soilLayerMask = ~0;
@@ -351,15 +347,16 @@ namespace SanXingDui.Dig
             if (targetFloor >= surfaceY) return;   // 无土可削
 
             // ⑥ 整片削平
-            //    铲子铲普通土，洛阳铲铲保护土，其余逻辑完全一样。
-            float removed = targetSoil == TargetSoil.Loose
-                ? soil.ScoopLooseArea(centerXZ, footprint, BladeYawDegrees, targetFloor)
-                : soil.ScoopArea(centerXZ, footprint, BladeYawDegrees, targetFloor);
+            //
+            //    铲子和手铲做同一件事：铲土。
+            //    保护土只是颜色不同的土，谁都能铲；
+            //    铲到保护土时 ScoopArea 会上报文物，下面会弹「发现文物」提示。
+            //    两者差别只有铲面尺寸（手铲是铲子的一半）。
+            float removed = soil.ScoopArea(centerXZ, footprint, BladeYawDegrees, targetFloor);
 
-            // 手铲把保护土铲掉后，不该顺手把器物上的浮土也收掉。
-            // 浮土是要留给刷子的 —— 铲完保护土应该露出「还盖着浮土的器物」，
-            // 再用刷子刷掉浮土才算清理完成。
-            // 所以这里不调用 ClearOverburden，收尾交给 BrushTool。
+            // 不在这里调用 ClearOverburden。
+            // 浮土（Artifact/Overburden 那层）只归刷子，
+            // 铲完土应该露出「还盖着浮土的器物」，再用刷子刷掉。
 
             // 碰到文物：即使这一下没削掉土（已经削到保护高度了）也要上报，
             // 否则玩家会以为「铲不动了」却不知道是撞到了东西。
