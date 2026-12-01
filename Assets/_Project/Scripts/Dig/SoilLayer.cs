@@ -39,10 +39,16 @@ namespace SanXingDui.Dig
 
         [Header("外观")]
         public Material layerMaterial;
+
+        /// <summary>土层自动材质的着色器名。这个着色器会把顶点色当反照率。</summary>
+        public const string VertexColorShaderName = "SanXingDui/VertexColorLit";
         public Color layerColor = new Color(0.42f, 0.34f, 0.24f);
 
-        [Tooltip("浮土颜色。覆盖在文物上的松散土层，比生土浅，需要刷子清理")]
-        public Color looseSoilColor = new Color(0.62f, 0.54f, 0.41f);
+        [Tooltip("保护土（浮土）颜色。覆盖在文物上的那圈土，比生土深很多，一眼能区分")]
+        public Color looseSoilColor = new Color(0.20f, 0.13f, 0.09f);
+
+        [Tooltip("保护土染色的强度，0 不染色，1 完全用 looseSoilColor")]
+        [Range(0f, 1f)] public float looseSoilTint = 0.88f;
 
         [Tooltip("侧壁（隔梁剖面）颜色，比顶面深，做出硬色带")]
         public Color sideWallColor = new Color(0.30f, 0.24f, 0.17f);
@@ -300,8 +306,25 @@ namespace SanXingDui.Dig
                 // 没指定材质就自动兜底，避免品红
                 if (layerMaterial != null)
                     _mr.sharedMaterial = layerMaterial;
-                else if (_mr.sharedMaterial == null)
-                    _mr.sharedMaterial = MakeFallbackMaterial(layerColor);
+                else
+                {
+                    // 自动材质在早先版本里用 Standard 生成过，并随场景一起存了盘。
+                    // 那种材质不读顶点色，保护土和普通土看起来一模一样。
+                    // 所以只要发现当前着色器不是顶点色版，就重新生成一次。
+                    var cur = _mr.sharedMaterial;
+                    bool needNew = cur == null || cur.shader == null ||
+                                   cur.shader.name != VertexColorShaderName;
+                    if (needNew)
+                    {
+                        // 旧材质是运行时生成的，换掉时顺手销毁，避免泄漏
+                        if (cur != null && cur.name == "SoilLayer_AutoMat")
+                        {
+                            if (Application.isPlaying) Destroy(cur);
+                            else DestroyImmediate(cur);
+                        }
+                        _mr.sharedMaterial = MakeFallbackMaterial(layerColor);
+                    }
+                }
 
                 _mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 _mr.receiveShadows = true;
@@ -339,19 +362,26 @@ namespace SanXingDui.Dig
         static Material MakeFallbackMaterial(Color c)
         {
             Shader shader = null;
-            var srp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
 
-            if (srp == null)
+            // 优先用自定义的顶点色着色器。
+            // Standard 不读顶点色，SoilLayer 逐格算出来的生土/保护土颜色
+            // 会整个丢掉，两种土看起来一模一样。
+            shader = Shader.Find(VertexColorShaderName);
+
+            if (shader == null)
             {
-                shader = Shader.Find("Standard");       // 内置管线
-            }
-            else
-            {
-                string t = srp.GetType().FullName;
-                if (t.Contains("Universal"))
-                    shader = Shader.Find("Universal Render Pipeline/Lit");
-                else if (t.Contains("HDRenderPipeline") || t.Contains("HighDefinition"))
-                    shader = Shader.Find("HDRP/Lit");
+                var srp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+
+                if (srp == null)
+                {
+                    shader = Shader.Find("Standard");       // 内置管线
+                }
+                else
+                {
+                    string t = srp.GetType().FullName;
+                    if (t.Contains("Universal")) shader = Shader.Find("Universal Render Pipeline/Lit");
+                    else if (t.Contains("HDRenderPipeline") || t.Contains("HighDefinition")) shader = Shader.Find("HDRP/Lit");
+                }
             }
 
             if (shader == null) shader = Shader.Find("Standard");
@@ -392,7 +422,7 @@ namespace SanXingDui.Dig
                 Color c = Color.Lerp(layerColor, sideWallColor, _scraped[i, j] ? 0.25f : 0f);
 
                 // 浮土：明显比生土浅、偏黄，一眼能看出「这里还需要刷」
-                if (_loose[i, j]) c = Color.Lerp(c, looseSoilColor, 0.72f);
+                if (_loose[i, j]) c = Color.Lerp(c, looseSoilColor, looseSoilTint);
 
                 c *= Mathf.Lerp(0.88f, 1.12f, noise);
 
