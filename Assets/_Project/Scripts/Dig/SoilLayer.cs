@@ -666,6 +666,17 @@ namespace SanXingDui.Dig
             for (int j = j0; j <= j1; j++)
             for (int i = i0; i <= i1; i++)
             {
+                // 浮土是「另一种土」，只归刷子处理。
+                //
+                // 这样两种土就彻底分开了：
+                //   铲子 -> ScoopArea      只动普通土
+                //   刷子 -> BrushLooseSoil 只动浮土
+                // 两边切削机制完全一样（区域、限深、边界），
+                // 区别只在「各自认哪种土」。
+                // 副作用正好是想要的：铲到文物上方会被浮土挡住，
+                // 玩家只能换刷子 —— 这就是「保护」的实现方式。
+                if (_loose != null && _loose[i, j]) continue;
+
                 // 该顶点相对铲面中心的偏移
                 float dx = (_origin.x + i * _cell) - worldCenterXZ.x;
                 float dz = (_origin.z + j * _cell) - worldCenterXZ.z;
