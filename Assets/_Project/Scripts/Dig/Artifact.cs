@@ -97,7 +97,6 @@ namespace SanXingDui.Dig
             ArtifactRegistry.Register(this);
             EnsureGeometry();
             RecomputeBounds();       // 必须先算出 _halfX/_halfZ
-            EnsureProtectTop();      // 保护土标记依赖上面的范围，必须放在后面
             MarkSoilAsLoose();       // 再标记浮土，否则范围是 0
         }
 
@@ -124,8 +123,6 @@ namespace SanXingDui.Dig
             if (!_geometryReady) { EnsureGeometry(); RecomputeBounds(); }
             else RecomputeBounds();
 
-            // 保护土标记的大小和高度都跟着范围走，这里每帧同步一次（只改 Transform，开销很小）
-            EnsureProtectTop();
         }
 
         // ---------- 几何 ----------
@@ -424,9 +421,6 @@ namespace SanXingDui.Dig
             if (_overburden != null) _overburden.gameObject.SetActive(false);
             if (_overburdenRenderer != null) _overburdenRenderer.enabled = false;
 
-            // 保护土的地面标记（由编辑器工具生成），清完一起收掉
-            var protectTop = transform.Find("ProtectTop");
-            if (protectTop != null) protectTop.gameObject.SetActive(false);
 
             RecomputeBounds();
 
@@ -451,66 +445,6 @@ namespace SanXingDui.Dig
         /// <summary>本件覆盖范围（含浮土余量），供刷子判断「这片是否已清完」。</summary>
         public Vector2 FootprintSize => new Vector2(_halfX * 2.4f, _halfZ * 2.4f);
 
-        /// <summary>
-        /// 建一块贴在土层顶面的深色薄片，表示「这里是保护土，铲不动」。
-        ///
-        /// 用普通材质而不是顶点色 —— 土层的材质拿不到顶点色，改颜色不会生效。
-        /// 刷完浮土后由 ClearOverburden 隐藏。
-        /// </summary>
-        void EnsureProtectTop()
-        {
-            var t = transform.Find("ProtectTop");
-            if (t == null)
-            {
-                // 用内置圆柱体，而不是运行时 new 一个 Mesh。
-                // 运行时生成的 Mesh 没有资源实体，场景一存盘引用就丢了，
-                // 保存后变成看不见的空物体。内置图元是资源，能正常序列化。
-                var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                go.name = "ProtectTop";
-                go.transform.SetParent(transform, false);
-
-                var col = go.GetComponent<Collider>();
-                if (col != null)
-                {
-                    if (Application.isPlaying) Destroy(col);
-                    else DestroyImmediate(col);
-                }
-
-                var mr = go.GetComponent<MeshRenderer>();
-                if (mr != null)
-                {
-                    mr.sharedMaterial = GetProtectMaterial();
-                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    mr.receiveShadows = false;
-                }
-
-                t = go.transform;
-            }
-
-            // 内置圆柱直径 1、高 2（以米计）。压成 2mm 厚的薄片。
-            Vector2 fp = FootprintSize;
-            t.localRotation = Quaternion.identity;
-            t.localScale = new Vector3(fp.x, 0.001f, fp.y);
-            t.localPosition = new Vector3(0f, 0.003f - transform.position.y, 0f);
-            t.gameObject.SetActive(!OverburdenCleared);
-        }
-
-        static Material _protectMat;
-
-        static Material GetProtectMaterial()
-        {
-            if (_protectMat != null) return _protectMat;
-
-            var sh = Shader.Find("Standard");
-            if (sh == null) sh = Shader.Find("Diffuse");
-
-            // 深褐近黑，和生土（0.42,0.34,0.24）拉出明显差距
-            _protectMat = new Material(sh) { name = "ProtectTop_Mat" };
-            _protectMat.color = new Color(0.16f, 0.10f, 0.07f);
-            if (_protectMat.HasProperty("_Glossiness")) _protectMat.SetFloat("_Glossiness", 0.04f);
-            if (_protectMat.HasProperty("_Metallic")) _protectMat.SetFloat("_Metallic", 0f);
-            return _protectMat;
-        }
 
         /// <summary>
         /// 把覆盖范围内的土标记成「浮土」。

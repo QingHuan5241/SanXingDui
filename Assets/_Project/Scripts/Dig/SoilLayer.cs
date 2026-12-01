@@ -44,11 +44,8 @@ namespace SanXingDui.Dig
         public const string VertexColorShaderName = "SanXingDui/VertexColorLit";
         public Color layerColor = new Color(0.42f, 0.34f, 0.24f);
 
-        [Tooltip("保护土（浮土）颜色。覆盖在文物上的那圈土，比生土深很多，一眼能区分")]
-        public Color looseSoilColor = new Color(0.20f, 0.13f, 0.09f);
-
-        [Tooltip("保护土染色的强度，0 不染色，1 完全用 looseSoilColor")]
-        [Range(0f, 1f)] public float looseSoilTint = 0.88f;
+        [Tooltip("保护土颜色。文物周围那圈只能用洛阳铲铲的土，比生土深很多")]
+        public Color protectSoilColor = new Color(0.16f, 0.10f, 0.07f);
 
         [Tooltip("侧壁（隔梁剖面）颜色，比顶面深，做出硬色带")]
         public Color sideWallColor = new Color(0.30f, 0.24f, 0.17f);
@@ -93,6 +90,11 @@ namespace SanXingDui.Dig
         Color[] _colors;
         Vector2[] _uvs;
         readonly List<int> _tris = new List<int>();
+
+        // 保护土的三角面单独放一份，走第二个子网格 + 第二个材质。
+        // 这样三种土用材质颜色区分，不依赖顶点色
+        // （这套土层的材质始终读不到顶点色，换过三种着色器都没用）。
+        readonly List<int> _trisProtect = new List<int>();
 
         // 裙边顶点（与顶面顶点分开，才能有朝外的法线）
         Vector3[] _skirtVerts;
@@ -328,6 +330,23 @@ namespace SanXingDui.Dig
 
                 _mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 _mr.receiveShadows = true;
+
+                // 第二个子网格 = 保护土，用深色材质。
+                // 三种土就靠材质区分：生土（棕）/ 保护土（深褐）/ 浮土（浅，由 Artifact 的 Overburden 表现）。
+                var mats = _mr.sharedMaterials;
+                Material matNormal = _mr.sharedMaterial;
+                bool needProtect = mats == null || mats.Length < 2 || mats[1] == null;
+                if (!needProtect && mats[1].name != ProtectMatName) needProtect = true;
+
+                if (needProtect)
+                {
+                    if (mats != null && mats.Length >= 2 && mats[1] != null)
+                    {
+                        if (Application.isPlaying) Destroy(mats[1]);
+                        else DestroyImmediate(mats[1]);
+                    }
+                    _mr.sharedMaterials = new Material[] { matNormal, GetProtectMaterial() };
+                }
             }
 
             EnsureCollider();
@@ -359,6 +378,26 @@ namespace SanXingDui.Dig
         /// HDRP/Lit 能找到却编译不出可用变体，结果是整块土变品红。
         /// 判据必须是 GraphicsSettings.currentRenderPipeline 是否为空。
         /// </summary>
+        Material _matProtect;
+        const string ProtectMatName = "SoilLayer_ProtectMat";
+
+        /// <summary>保护土用的材质（第二个子网格）。</summary>
+        Material GetProtectMaterial()
+        {
+            if (_matProtect != null &&
+                _matProtect.color == protectSoilColor) return _matProtect;
+
+            var sh = Shader.Find("Standard");
+            if (sh == null) sh = Shader.Find("Diffuse");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
+
+            _matProtect = new Material(sh) { name = ProtectMatName };
+            _matProtect.color = protectSoilColor;
+            if (_matProtect.HasProperty("_Glossiness")) _matProtect.SetFloat("_Glossiness", 0.05f);
+            if (_matProtect.HasProperty("_Metallic")) _matProtect.SetFloat("_Metallic", 0f);
+            return _matProtect;
+        }
+
         static Material MakeFallbackMaterial(Color c)
         {
             Shader shader = null;
@@ -422,7 +461,7 @@ namespace SanXingDui.Dig
                 Color c = Color.Lerp(layerColor, sideWallColor, _scraped[i, j] ? 0.25f : 0f);
 
                 // 浮土：明显比生土浅、偏黄，一眼能看出「这里还需要刷」
-                if (_loose[i, j]) c = Color.Lerp(c, looseSoilColor, looseSoilTint);
+                if (_loose[i, j]) c = Color.Lerp(c, protectSoilColor, 0.88f);
 
                 c *= Mathf.Lerp(0.88f, 1.12f, noise);
 
@@ -560,6 +599,7 @@ namespace SanXingDui.Dig
         {
             int n = resolution;
             _tris.Clear();
+            _trisProtect.Clear();
 
             // 顶面
             for (int j = 0; j < n - 1; j++)
@@ -575,9 +615,16 @@ namespace SanXingDui.Dig
                 int v01 = (j + 1) * n + i;
                 int v11 = (j + 1) * n + i + 1;
 
+                // 四角里只要有一格是保护土，这个四边形就归到保护土材质。
+                // 边界会有一点锯齿，但 5cm 网格本来就粗糙，视觉上可以接受。
+                bool isProtect = _loose != null &&
+                    (_loose[i, j] || _loose[i + 1, j] || _loose[i, j + 1] || _loose[i + 1, j + 1]);
+
+                var dst = isProtect ? _trisProtect : _tris;
+
                 // 绕序保证法线朝 +Y
-                _tris.Add(v00); _tris.Add(v01); _tris.Add(v11);
-                _tris.Add(v00); _tris.Add(v11); _tris.Add(v10);
+                dst.Add(v00); dst.Add(v01); dst.Add(v11);
+                dst.Add(v00); dst.Add(v11); dst.Add(v10);
             }
 
             // 裙边（索引写在顶面之后）
@@ -597,7 +644,9 @@ namespace SanXingDui.Dig
                 }
             }
 
+            _mesh.subMeshCount = 2;
             _mesh.SetTriangles(_tris, 0);
+            _mesh.SetTriangles(_trisProtect, 1);
 
             // Bounds 只在几何范围真的变化时才重算。
             // 顶面高度变化不影响 XZ 范围，竖向范围用 topY/bottomY 直接算，
@@ -825,7 +874,7 @@ namespace SanXingDui.Dig
                 marked++;
             }
 
-            if (marked > 0) { _dirtyVerts = true; Version++; }
+            if (marked > 0) { _dirtyVerts = true; _dirtyTris = true; Version++; }
             return marked;
         }
 
@@ -1071,9 +1120,9 @@ namespace SanXingDui.Dig
             if (removed <= 0f) return 0f;
 
             _dirtyVerts = true;
+            _dirtyTris = true;              // 保护土被铲掉了 -> 子网格要重分
             Version++;
-            if (anyCleared) _dirtyTris = true;
-            else _colliderDirty = true;
+            if (!anyCleared) _colliderDirty = true;
 
             return removed;
         }
@@ -1138,6 +1187,7 @@ namespace SanXingDui.Dig
             if (cleared > 0)
             {
                 _dirtyVerts = true;
+                _dirtyTris = true;          // 保护土标记变了 -> 子网格要重分
                 _colliderDirty = true;
                 Version++;
             }
