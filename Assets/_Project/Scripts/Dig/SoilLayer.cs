@@ -21,7 +21,7 @@ namespace SanXingDui.Dig
     /// </summary>
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
     [ExecuteAlways]
-    public class SoilLayer : MonoBehaviour, IDigSystem
+    public class SoilLayer : MonoBehaviour
     {
         [Header("网格")]
         [Tooltip("顶点分辨率。81 → 4m/80 格 = 5cm")]
@@ -72,8 +72,6 @@ namespace SanXingDui.Dig
         /// <summary>本层某处第一次被挖穿（露出下一层）。</summary>
         public event Action<SoilLayer, Vector3> OnLayerBrokenThrough;
 
-        /// <summary>刮面覆盖率变化超过 1% 时触发。</summary>
-        public event Action<SoilLayer, float> OnScrapeProgress;
 
         // ---------- 数据 ----------
         float[,] _h;
@@ -133,10 +131,9 @@ namespace SanXingDui.Dig
 
         int _clearedCount;
         int _scrapedCount;
-        float _lastReportedScrape = -1f;
         bool _brokenReported;
 
-        // ---------- IDigSystem ----------
+        // ---------- 对外查询 ----------
         int VertexCount => resolution * resolution;
         int CellCount => (resolution - 1) * (resolution - 1);
 
@@ -187,33 +184,6 @@ namespace SanXingDui.Dig
         {
             if (_mf == null) _mf = GetComponent<MeshFilter>();
             if (_mr == null) _mr = GetComponent<MeshRenderer>();
-        }
-
-        /// <summary>
-        /// 惰性初始化。Awake 在某些情况下（编辑器下刚挂组件、脚本域重载后）
-        /// 可能没跑到或跑得不完整，导致 _h 为 null，Dig 静默返回 0。
-        /// 所有公开 API 入口都先调它，保证数据一定就绪。
-        /// </summary>
-        /// <summary>
-        /// 重新应用所有文物的浮土标记。
-        ///
-        /// 为什么需要它
-        ///   Build() 会重建 _loose 数组，之前标的浮土会全部丢失。
-        ///   而 Artifact.OnEnable 和 SoilLayer.Build 的先后顺序不保证，
-        ///   让土层在建成后主动问一遍注册表，就不依赖顺序了。
-        /// </summary>
-        public void ReapplyLooseMarks()
-        {
-            if (_loose == null) return;
-
-            var all = ArtifactRegistry.All;
-            for (int i = 0; i < all.Count; i++)
-            {
-                var a = all[i];
-                if (a == null || !a.isActiveAndEnabled) continue;
-                if (a.OverburdenCleared) continue;
-                a.MarkSoilAsLoosePublic();
-            }
         }
 
         void EnsureBuilt()
@@ -300,6 +270,7 @@ namespace SanXingDui.Dig
 
             // Build 会重建 _loose，把之前标的浮土冲掉，这里补回来
             ReapplyLooseMarks();
+
 
             if (_mf != null) _mf.sharedMesh = _mesh;
 
@@ -728,7 +699,7 @@ namespace SanXingDui.Dig
 
             float floorY = Mathf.Max(cutFloorY, bottomY);
 
-            // 同 BrushLooseSoil：高度场里不能出现非有限值
+            // 高度场里不能出现非有限值
             if (float.IsNaN(floorY) || float.IsInfinity(floorY)) return 0f;
 
             // 把世界向量转到铲面局部（反向旋转 yaw），再用轴对齐判定
@@ -835,21 +806,6 @@ namespace SanXingDui.Dig
         }
 
         /// <summary>
-        /// 与 ScoopArea 相同，但忽略文物保护。
-        ///
-        /// 用途：文物刷完浮土后，需要把它周围清空到器物底部以下。
-        /// 这时候文物自己就是被清理对象，不能再用它自己的保护高度挡着。
-        /// </summary>
-        public float ScoopAreaIgnoringArtifacts(Vector3 worldCenterXZ, Vector2 size,
-                                               float yawDegrees, float cutFloorY)
-        {
-            bool prev = _ignoreArtifactProtection;
-            _ignoreArtifactProtection = true;
-            try { return ScoopArea(worldCenterXZ, size, yawDegrees, cutFloorY); }
-            finally { _ignoreArtifactProtection = prev; }
-        }
-
-        /// <summary>
         /// 把文物覆盖范围内的土标记成「浮土」。
         /// 由 Artifact 在初始化时调用一次。
         ///
@@ -859,6 +815,27 @@ namespace SanXingDui.Dig
         ///   浮土本身就是土，刷子像铲子一样把它削掉，削到文物表面为止。
         ///   比之前「保护高度 + 进度」的方案简单得多，也不会残留。
         /// </summary>
+        /// <summary>
+        /// 重新应用所有文物的浮土标记。
+        ///
+        /// 为什么需要它
+        ///   Build() 会 new 出新的 _loose 数组，之前标的浮土全部丢失。
+        ///   而 Artifact.OnEnable 和 SoilLayer.Build 的先后顺序不保证，
+        ///   让土层在建成后主动问一遍注册表，就不依赖顺序了。
+        /// </summary>
+        public void ReapplyLooseMarks()
+        {
+            if (_loose == null) return;
+
+            var all = ArtifactRegistry.All;
+            for (int k = 0; k < all.Count; k++)
+            {
+                var a = all[k];
+                if (a == null || !a.isActiveAndEnabled || a.OverburdenCleared) continue;
+                a.MarkSoilAsLoosePublic();
+            }
+        }
+
         public int MarkLooseSoil(Vector3 worldCenterXZ, Vector2 size, float topY)
         {
             EnsureBuilt();
@@ -896,101 +873,8 @@ namespace SanXingDui.Dig
             return marked;
         }
 
-        /// <summary>
-        /// 刷子削浮土：只作用于标记为浮土、且高于 floorY 的格子。
-        /// 和 ScoopArea 的区别是：普通生土不受影响，只有浮土会被削掉。
-        /// </summary>
-        public float BrushLooseSoil(Vector3 worldCenterXZ, Vector2 size, float yawDegrees,
-                                    float floorY, float maxDepth)
-        {
-            EnsureBuilt();
-            if (_h == null || _loose == null || size.x <= 0f || size.y <= 0f) return 0f;
-
-            // 高度场里的每一个值都必须是有限的。
-            // 一旦写进 ±∞ 或 NaN，网格包围盒会变成 Invalid AABB，
-            // 编辑器会以每秒数 MB 的速度刷日志，直接把编译器卡死。
-            if (float.IsNaN(floorY) || float.IsInfinity(floorY)) return 0f;
-
-            int n = resolution;
-            float halfW = size.x * 0.5f;
-            float halfD = size.y * 0.5f;
-            float radius = Mathf.Sqrt(halfW * halfW + halfD * halfD);
-
-            int i0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.x - radius - _origin.x) / _cell), 0, n - 1);
-            int i1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.x + radius - _origin.x) / _cell), 0, n - 1);
-            int j0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.z - radius - _origin.z) / _cell), 0, n - 1);
-            int j1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.z + radius - _origin.z) / _cell), 0, n - 1);
-
-            float rad = -yawDegrees * Mathf.Deg2Rad;
-            float cos = Mathf.Cos(rad);
-            float sin = Mathf.Sin(rad);
-
-            float removed = 0f;
-
-            for (int j = j0; j <= j1; j++)
-            for (int i = i0; i <= i1; i++)
-            {
-                if (!_loose[i, j]) continue;        // 只削浮土
-
-                float dx = (_origin.x + i * _cell) - worldCenterXZ.x;
-                float dz = (_origin.z + j * _cell) - worldCenterXZ.z;
-
-                float lx = dx * cos - dz * sin;
-                float lz = dx * sin + dz * cos;
-                if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
-
-                // 每一格削到「该位置文物自己的表面」，而不是整片统一到一个高度。
-                //
-                // 为什么必须逐格算
-                //   文物是曲面（椭球 + 噪声变形），一次刷的范围约 0.2m，
-                //   跨过曲面的高低差可能有几厘米。
-                //   如果整片用一个高度，曲面下弯的地方就会在器物上方留一层土 ——
-                //   那层土已经"削过了"，浮土标记也被清掉，于是怎么刷都刷不掉。
-                //   逐格取各自的表面高度，削完刚好贴着器物，不留残余。
-                Vector3 cellWorld = new Vector3(_origin.x + i * _cell, 0f, _origin.z + j * _cell);
-                float cellFloor = floorY;
-
-                var cellArt = ArtifactRegistry.FindAt(cellWorld);
-                if (cellArt != null)
-                {
-                    float sy = cellArt.ProtectFloorYAt(cellWorld);
-
-                    // ProtectFloorYAt 在浮土没清完时会加上 overburdenThickness，
-                    // 那是给铲子的保护高度；刷子就是要削掉这层，所以减回去。
-                    if (!cellArt.OverburdenCleared) sy -= cellArt.overburdenThickness;
-
-                    if (!float.IsNaN(sy) && !float.IsInfinity(sy)) cellFloor = sy;
-                }
-
-                cellFloor = Mathf.Max(cellFloor, BottomWorldY);
-
-                // 一次性削到位：刷子扫到哪，那里的浮土就直接贴到器物表面。
-                // 不按 maxDepth 一层层削的原因：
-                //   土层是 5cm 一格，每帧只削 2cm 的话同一格要刷 2~3 帧才算完，
-                //   实测 150 帧才掉 5 格，手感极差。
-                float target = Mathf.Min(cellFloor, _h[i, j]);
-                if (target >= _h[i, j]) continue;
-
-                removed += (_h[i, j] - target) * _cell * _cell;
-                _h[i, j] = target;
-
-                // 已经贴到器物表面就取消浮土标记
-                if (_h[i, j] <= cellFloor + 0.0005f)
-                {
-                    _loose[i, j] = false;
-                    _looseCount--;
-                }
-            }
-
-            if (removed <= 0f) return 0f;
-
-            _dirtyVerts = true;
-            Version++;
-            _colliderDirty = true;
-            return removed;
-        }
-
-        /// <summary>某点是否是浮土。</summary>
+        /// <summary>还剩多少浮土格（0 表示清干净了）。</summary>
+        /// <summary>某点是否是保护土（用来看颜色/调试）。</summary>
         public bool IsLooseAt(Vector3 worldPoint)
         {
             EnsureBuilt();
@@ -1001,52 +885,7 @@ namespace SanXingDui.Dig
             return _loose[i, j];
         }
 
-        /// <summary>还剩多少浮土格（0 表示清干净了）。</summary>
         public int LooseCount => _looseCount;
-
-        /// <summary>
-        /// 找离给定点最近的浮土格。searchRadius 内没有就返回 false。
-        ///
-        /// 用途：刷头差一点点就能碰上浮土时，不必让玩家精确对准 ——
-        /// 在附近找一块最近的浮土直接刷，手感会宽容很多。
-        /// </summary>
-        public bool FindNearestLoose(Vector3 worldPoint, float searchRadius, out Vector3 result)
-        {
-            result = worldPoint;
-            EnsureBuilt();
-            if (_loose == null || _looseCount == 0) return false;
-
-            int n = resolution;
-            int gr = Mathf.Max(1, Mathf.CeilToInt(searchRadius / _cell));
-
-            int ci = Mathf.RoundToInt((worldPoint.x - _origin.x) / _cell);
-            int cj = Mathf.RoundToInt((worldPoint.z - _origin.z) / _cell);
-
-            float best = float.MaxValue;
-            bool found = false;
-
-            int i0 = Mathf.Max(0, ci - gr), i1 = Mathf.Min(n - 1, ci + gr);
-            int j0 = Mathf.Max(0, cj - gr), j1 = Mathf.Min(n - 1, cj + gr);
-
-            for (int j = j0; j <= j1; j++)
-            for (int i = i0; i <= i1; i++)
-            {
-                if (!_loose[i, j]) continue;
-
-                float wx = _origin.x + i * _cell;
-                float wz = _origin.z + j * _cell;
-                float dx = wx - worldPoint.x;
-                float dz = wz - worldPoint.z;
-                float d2 = dx * dx + dz * dz;
-                if (d2 > searchRadius * searchRadius) continue;
-                if (d2 >= best) continue;
-
-                best = d2;
-                result = new Vector3(wx, 0f, wz);
-                found = true;
-            }
-            return found;
-        }
 
         /// <summary>
         /// 直接把范围内的浮土清掉（不做逐帧切削，碰到就清）。
@@ -1115,35 +954,6 @@ namespace SanXingDui.Dig
             return cleared;
         }
 
-        /// <summary>统计指定范围内还剩多少浮土格。</summary>
-        public int LooseCountInArea(Vector3 worldCenterXZ, Vector2 size)
-        {
-            EnsureBuilt();
-            if (_loose == null || _looseCount == 0) return 0;
-
-            int n = resolution;
-            float halfW = size.x * 0.5f;
-            float halfD = size.y * 0.5f;
-
-            int i0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.x - halfW - _origin.x) / _cell), 0, n - 1);
-            int i1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.x + halfW - _origin.x) / _cell), 0, n - 1);
-            int j0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.z - halfD - _origin.z) / _cell), 0, n - 1);
-            int j1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.z + halfD - _origin.z) / _cell), 0, n - 1);
-
-            int cnt = 0;
-            for (int j = j0; j <= j1; j++)
-            for (int i = i0; i <= i1; i++)
-            {
-                if (!_loose[i, j]) continue;
-                float wx = _origin.x + i * _cell;
-                float wz = _origin.z + j * _cell;
-                if (Mathf.Abs(wx - worldCenterXZ.x) > halfW) continue;
-                if (Mathf.Abs(wz - worldCenterXZ.z) > halfD) continue;
-                cnt++;
-            }
-            return cnt;
-        }
-
         /// <summary>清掉指定范围内的所有浮土标记（不论高度）。</summary>
         public int ClearLooseMark(Vector3 worldCenterXZ, Vector2 size)
         {
@@ -1179,157 +989,8 @@ namespace SanXingDui.Dig
         }
 
         // ---------- 挖掘 ----------
-        public float Dig(Vector3 worldPoint, float radius, float depth)
-        {
-            EnsureBuilt();
-            if (_h == null || radius <= 0f) return 0f;
-
-            int n = resolution;
-            float gx = (worldPoint.x - _origin.x) / _cell;
-            float gz = (worldPoint.z - _origin.z) / _cell;
-
-            // 用真实距离归一化，避免 radius/_cell 取整导致手感被放大
-            float invR = 1f / radius;
-            int gr = Mathf.Max(1, Mathf.CeilToInt(radius / _cell));
-
-            int i0 = Mathf.Max(0, Mathf.FloorToInt(gx) - gr);
-            int i1 = Mathf.Min(n - 1, Mathf.CeilToInt(gx) + gr);
-            int j0 = Mathf.Max(0, Mathf.FloorToInt(gz) - gr);
-            int j1 = Mathf.Min(n - 1, Mathf.CeilToInt(gz) + gr);
-
-            float removed = 0f;
-            float step = Mathf.Max(depth, minDigStep);
-            bool anyCleared = false;
-
-            for (int j = j0; j <= j1; j++)
-            for (int i = i0; i <= i1; i++)
-            {
-                float dx = (i - gx) * _cell;
-                float dz = (j - gz) * _cell;
-                float d = Mathf.Sqrt(dx * dx + dz * dz) * invR;
-                if (d >= 1f) continue;
-
-                // 二次衰减：中心深、边缘自然过渡 → 碗形坑而不是圆柱坑
-                float fall = 1f - d * d;
-                float before = _h[i, j];
-                float target = Mathf.Max(bottomY, _h[i, j] - step * fall);
-                if (target >= before) continue;
-
-                _h[i, j] = target;
-                removed += (before - target) * _cell * _cell;
-
-                // 挖过的地方不再算「已刮平」
-                if (_scraped[i, j]) { _scraped[i, j] = false; _scrapedCount--; }
-
-                if (_h[i, j] <= bottomY + 0.0005f && !_cleared[i, j])
-                {
-                    _cleared[i, j] = true;
-                    _clearedCount++;
-                    anyCleared = true;
-                }
-            }
-
-            _dirtyVerts = true;
-            Version++;
-            if (anyCleared) _dirtyTris = true;
-            else _colliderDirty = true;
-
-            if (!_brokenReported && anyCleared)
-            {
-                _brokenReported = true;
-                OnLayerBrokenThrough?.Invoke(this, worldPoint);
-            }
-
-            return removed;
-        }
 
         // ---------- 刮面 ----------
-        public int Scrape(Vector3 worldPoint, float radius)
-        {
-            EnsureBuilt();
-            if (_h == null || radius <= 0f) return 0;
-
-            int n = resolution;
-            float gx = (worldPoint.x - _origin.x) / _cell;
-            float gz = (worldPoint.z - _origin.z) / _cell;
-            float invR = 1f / radius;
-            int gr = Mathf.Max(1, Mathf.CeilToInt(radius / _cell));
-
-            int i0 = Mathf.Max(0, Mathf.FloorToInt(gx) - gr);
-            int i1 = Mathf.Min(n - 1, Mathf.CeilToInt(gx) + gr);
-            int j0 = Mathf.Max(0, Mathf.FloorToInt(gz) - gr);
-            int j1 = Mathf.Min(n - 1, Mathf.CeilToInt(gz) + gr);
-
-            // 先找邻域最低点 —— 刮平的物理直觉就是「向低处收敛」
-            float low = float.MaxValue;
-            for (int j = j0; j <= j1; j++)
-            for (int i = i0; i <= i1; i++)
-            {
-                float dx = (i - gx) * _cell;
-                float dz = (j - gz) * _cell;
-                if (Mathf.Sqrt(dx * dx + dz * dz) * invR >= 1f) continue;
-                if (_h[i, j] < low) low = _h[i, j];
-            }
-            if (low == float.MaxValue) return 0;
-
-            int newlyScraped = 0;
-            bool anyCleared = false;
-
-            for (int j = j0; j <= j1; j++)
-            for (int i = i0; i <= i1; i++)
-            {
-                float dx = (i - gx) * _cell;
-                float dz = (j - gz) * _cell;
-                if (Mathf.Sqrt(dx * dx + dz * dz) * invR >= 1f) continue;
-
-                _h[i, j] = Mathf.Lerp(_h[i, j], low, 0.35f);
-
-                // 刮到层底也算挖穿
-                if (_h[i, j] <= bottomY + 0.0005f && !_cleared[i, j])
-                {
-                    _cleared[i, j] = true;
-                    _clearedCount++;
-                    anyCleared = true;
-                }
-
-                // 判定「已刮平」：看这个格子与邻域最低点的差距有没有被抹到阈值内。
-                // 注意不能用 (_h[i,j] - low) —— Lerp 每次只收敛 35%，
-                // 第一次调用时差距还很大，永远判不上，覆盖率就会一直是 0。
-                // 正确做法是看「本格与周围的最大高差」，代表这一小块平不平。
-                if (!_scraped[i, j])
-                {
-                    float localMax = _h[i, j];
-                    float localMin = _h[i, j];
-                    for (int nj = Mathf.Max(0, j - 1); nj <= Mathf.Min(n - 1, j + 1); nj++)
-                    for (int ni = Mathf.Max(0, i - 1); ni <= Mathf.Min(n - 1, i + 1); ni++)
-                    {
-                        if (_h[ni, nj] > localMax) localMax = _h[ni, nj];
-                        if (_h[ni, nj] < localMin) localMin = _h[ni, nj];
-                    }
-
-                    if (localMax - localMin < 0.004f)   // 4mm 内算平
-                    {
-                        _scraped[i, j] = true;
-                        _scrapedCount++;
-                        newlyScraped++;
-                    }
-                }
-            }
-
-            _dirtyVerts = true;
-            Version++;
-            if (anyCleared) _dirtyTris = true;
-            else _colliderDirty = true;
-
-            float ratio = ScrapedRatio;
-            if (Mathf.Abs(ratio - _lastReportedScrape) > 0.01f)
-            {
-                _lastReportedScrape = ratio;
-                OnScrapeProgress?.Invoke(this, ratio);
-            }
-
-            return newlyScraped;
-        }
 
         // ---------- 查询 ----------
         public float GetHeightAt(Vector3 worldPoint)
@@ -1387,38 +1048,8 @@ namespace SanXingDui.Dig
             return maxH == float.MinValue ? GetHeightAt(worldCenterXZ) : maxH;
         }
 
-        /// <summary>某点是否已被挖穿（该处已露出下一层）。</summary>
-        public bool IsClearedAt(Vector3 worldPoint)
-        {
-            if (_h == null) return false;
-            int n = resolution;
-            int i = Mathf.Clamp(Mathf.RoundToInt((worldPoint.x - _origin.x) / _cell), 0, n - 1);
-            int j = Mathf.Clamp(Mathf.RoundToInt((worldPoint.z - _origin.z) / _cell), 0, n - 1);
-            return _cleared[i, j];
-        }
-
-        /// <summary>该格是否已刮平（供判分用）。</summary>
-        public bool IsScrapedAt(Vector3 worldPoint)
-        {
-            if (_h == null) return false;
-            int n = resolution;
-            int i = Mathf.Clamp(Mathf.RoundToInt((worldPoint.x - _origin.x) / _cell), 0, n - 1);
-            int j = Mathf.Clamp(Mathf.RoundToInt((worldPoint.z - _origin.z) / _cell), 0, n - 1);
-            return _scraped[i, j];
-        }
-
         /// <summary>把本层重置为初始状态（重玩当前关卡用）。</summary>
         [ContextMenu("重置本层")]
-        public void ResetLayer()
-        {
-            Build();
-        }
-
-        /// <summary>
-        /// 本层不持有文物引用，只提供高度查询。
-        /// 文物显露由 ArtifactSpawner 逐帧调用 GetHeightAt 比对埋深。
-        /// </summary>
-        public void RevealArtifacts() { }
 
         // ---------- 编辑器辅助 ----------
         void OnDrawGizmosSelected()

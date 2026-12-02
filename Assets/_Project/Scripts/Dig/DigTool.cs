@@ -3,25 +3,6 @@ using UnityEngine;
 
 namespace SanXingDui.Dig
 {
-    public enum ToolKind
-    {
-        Shovel,
-        Trowel,
-        Brush,
-        Pick
-    }
-
-    /// <summary>
-    /// 工具的通用参数。
-    /// </summary>
-    public interface IToolBehaviour
-    {
-        ToolKind Kind { get; }
-        float Radius { get; }
-        float DigStrength { get; }
-        bool CanScrape { get; }
-        Vector3 TipLocalOffset { get; }
-    }
 
     /// <summary>
     /// 铲斗状态：记录「铲子握在手里」这件事本身（扳机、装土、倒土）。
@@ -38,8 +19,6 @@ namespace SanXingDui.Dig
     public class DigTool : MonoBehaviour
     {
         [Header("工具")]
-        public MonoBehaviour toolBehaviourSource;
-        public ToolKind defaultKind = ToolKind.Shovel;
 
         [Header("铲斗容量")]
         [Tooltip("容量（立方米）。装满后必须先倒土。设为 0 表示无限容量")]
@@ -55,7 +34,6 @@ namespace SanXingDui.Dig
         public bool triggerHeld;
 
         // ---------- 状态 ----------
-        IToolBehaviour _tool;
         float _load;
         float _dumping;
 
@@ -68,15 +46,8 @@ namespace SanXingDui.Dig
         public event Action OnBecameFull;
         public event Action OnDumped;
 
-        IToolBehaviour Tool => toolBehaviourSource as IToolBehaviour;
-        public ToolKind CurrentKind => _tool != null ? _tool.Kind : defaultKind;
-
-        void Awake() { _tool = Tool; }
-
         void Update()
         {
-            _tool = Tool;
-
             if (_dumping > 0f)
             {
                 _dumping -= Time.deltaTime;
@@ -122,12 +93,6 @@ namespace SanXingDui.Dig
             _load = 0f;
             _dumping = 0f;
             OnLoadChanged?.Invoke(0f);
-        }
-
-        public void SetTool(MonoBehaviour behaviour)
-        {
-            toolBehaviourSource = behaviour;
-            _tool = Tool;
         }
     }
 }

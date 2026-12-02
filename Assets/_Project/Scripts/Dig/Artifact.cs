@@ -58,10 +58,8 @@ namespace SanXingDui.Dig
         public bool OverburdenCleared { get; private set; }
 
         /// <summary>文物是否已被提取。</summary>
-        public bool Extracted { get; private set; }
 
         public event Action<Artifact> OnOverburdenCleared;
-        public event Action<Artifact> OnExtracted;
 
         // ---------- 缓存的几何 ----------
         Transform _visual;
@@ -90,7 +88,6 @@ namespace SanXingDui.Dig
         public float ProtectFloorY => _protectY;
 
         /// <summary>是否已经挖到浮土（供提示用）。</summary>
-        public bool IsExposed => _topY + 0.001f < ProtectFloorY + 0.0001f;
 
         void OnEnable()
         {
@@ -252,7 +249,6 @@ namespace SanXingDui.Dig
         /// <summary>该世界点是否落在本件的 XZ 覆盖范围内（椭圆近似）。</summary>
         public bool CoversXZ(Vector3 worldPoint)
         {
-            if (Extracted) return false;
 
             Vector3 local = transform.InverseTransformPoint(worldPoint);
             float ax = _halfX * 1.05f;
@@ -276,7 +272,6 @@ namespace SanXingDui.Dig
         /// </summary>
         public float ProtectFloorYAt(Vector3 worldPoint)
         {
-            if (Extracted) return float.NegativeInfinity;
 
             float surfaceY = SampleSurfaceY(worldPoint);
             if (float.IsNegativeInfinity(surfaceY)) return float.NegativeInfinity;
@@ -481,14 +476,6 @@ namespace SanXingDui.Dig
         /// <summary>本件覆盖范围（含浮土余量），供刷子判断「这片是否已清完」。</summary>
         public Vector2 FootprintSize => new Vector2(_halfX * 2.4f, _halfZ * 2.4f);
 
-
-        /// <summary>
-        /// 把覆盖范围内的土标记成「浮土」。
-        ///
-        /// 这样玩家看到的浅色区域就是浮土，要用刷子刷掉。
-        /// 浮土本质还是土层，刷子像铲子一样把它削掉，
-        /// 削到文物表面自然就停了，不存在「保护高度算不准」的问题。
-        /// </summary>
         /// <summary>供 SoilLayer 在重建后回调，重新标记浮土。</summary>
         public void MarkSoilAsLoosePublic() { MarkSoilAsLoose(); }
 
@@ -509,16 +496,6 @@ namespace SanXingDui.Dig
             if (_soil == null) _soil = GetComponentInParent<SoilLayer>();
             if (_soil == null) _soil = UnityEngine.Object.FindObjectOfType<SoilLayer>();
             return _soil;
-        }
-
-        /// <summary>文物被提取（拿起/收走）。</summary>
-        public void Extract()
-        {
-            if (Extracted) return;
-            Extracted = true;
-            gameObject.SetActive(false);
-            OnExtracted?.Invoke(this);
-            Debug.Log($"[Artifact] {displayName} 已提取");
         }
     }
 }
