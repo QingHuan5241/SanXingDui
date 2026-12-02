@@ -404,6 +404,42 @@ namespace SanXingDui.Dig
             return transform.TransformPoint(new Vector3(local.x, y, local.z)).y;
         }
 
+        /// <summary>
+        /// 设置浮土的「清理进度」视觉，0 = 完整，1 = 几乎刷完。
+        ///
+        /// 刷子刷的时候每帧调用，让玩家看得出进展：
+        ///   浮土模型逐渐下沉（往下沉到器物表面以下）
+        ///   颜色逐渐变浅（被刷掉的松土变白）
+        /// 只改 Transform 和材质属性，不碰网格，开销很小。
+        /// </summary>
+        public void SetOverburdenProgress(float t)
+        {
+            if (_overburden == null || OverburdenCleared) return;
+
+            t = Mathf.Clamp01(t);
+
+            // 下沉：从原始位置压到 -overburdenThickness 附近
+            Vector3 basePos = new Vector3(0f, overburdenThickness * 0.5f, 0f);
+            float sink = overburdenThickness * 1.8f * t;
+            _overburden.localPosition = basePos + new Vector3(0f, -sink, 0f);
+
+            // 变浅：往浅色（近似刷掉的粉末）过渡
+            if (_overburdenRenderer != null && _overburdenRenderer.sharedMaterial != null)
+            {
+                Color baseCol = overburdenColor;
+                Color faded = new Color(0.86f, 0.83f, 0.78f);
+                Color now = Color.Lerp(baseCol, faded, t * 0.85f);
+
+                var mat = _overburdenRenderer.sharedMaterial;
+                // 用材质属性块，避免改到共享材质（多件文物共用会串色）
+                var mpb = new MaterialPropertyBlock();
+                _overburdenRenderer.GetPropertyBlock(mpb);
+                mpb.SetColor("_Color", now);
+                mpb.SetColor("_BaseColor", now);
+                _overburdenRenderer.SetPropertyBlock(mpb);
+            }
+        }
+
         // ---------- 交互 ----------
         /// <summary>
         /// <summary>

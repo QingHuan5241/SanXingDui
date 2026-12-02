@@ -3,23 +3,20 @@ using UnityEngine;
 namespace SanXingDui.Dig
 {
     /// <summary>
-    /// 刷子工具：碰到浮土就直接清除。
+    /// 刷子工具：刷文物上的浮土。
     ///
-    /// 设计（刻意做简单）
-    ///   刷头范围内只要有浮土标记，立刻把它们清掉：
-    ///     土面落到该位置的器物表面  -> 浮土消失、器物正好露出来
-    ///     该位置没有器物            -> 往下落一小段，像把松土扫走
-    ///   不做逐帧切削、不判方向、不判接触高度、不累积进度。
+    /// 手感：需要来回刷几下才清干净
+    ///   刷头压在文物上、并且**有位移**时才累积进度。
+    ///   站着不动不涨，必须来回蹭。
+    ///   进度满了才把浮土清除掉（隐藏浮土模型 + 土面落到器物表面）。
+    ///
+    /// 渐进反馈
+    ///   进度越大，浮土模型往下沉一点、颜色变浅一点，
+    ///   玩家能看出「快刷完了」，而不是干等着突然消失。
     ///
     /// 和铲子的关系
-    ///   浮土是「另一种土」：
-    ///     铲子 ScoopArea 只动普通土（遇到浮土格跳过）
-    ///     刷子           只动浮土
-    ///   所以铲到器物上方会被浮土挡住，只能换刷子。
-    ///
-    /// 刷头
-    ///   位置取 brushAnchor（BrushVisual/Bristle），
-    ///   半径取它的水平尺寸；没指定锚点就用 brushOffset + brushRadius。
+    ///   普通土 / 保护土：铲子和手铲都能挖
+    ///   浮土：只有刷子能处理
     /// </summary>
     public class BrushTool : MonoBehaviour
     {
@@ -33,24 +30,43 @@ namespace SanXingDui.Dig
         [Tooltip("刷头作用半径（米）")]
         public float brushRadius = 0.13f;
 
+        [Header("刷土进度")]
+        [Tooltip("每移动 1 米累积多少进度。1.2 表示刷约 0.85 米清完一件")]
+        public float cleanRatePerMeter = 1.2f;
+
+        [Tooltip("单帧位移小于这个值不算在刷（米），防止手抖或站着不动")]
+        public float minMove = 0.001f;
+
+        [Tooltip("单帧位移超过这个值视为瞬移（切工具/传送），不计进度（米）")]
+        public float jumpThreshold = 0.12f;
+
+        [Tooltip("离开文物多久后进度清零（秒）。短暂移开不会前功尽弃")]
+        public float resetDelay = 0.6f;
+
         [Header("调试")]
         public bool drawDebug = false;
 
         // ---------- 对外 ----------
-        /// <summary>本帧是否清掉了浮土。</summary>
+        /// <summary>本帧是否在刷（有位移且压在文物上）。</summary>
         public bool LastFrameBrushed { get; private set; }
 
-        /// <summary>本帧清掉的浮土格数。</summary>
-        public int LastFrameCleared { get; private set; }
+        /// <summary>当前文物的清理进度 0~1。</summary>
+        public float Progress => _progress;
 
-        /// <summary>本帧清完后收尾的文物。</summary>
+        /// <summary>当前正在刷的文物。</summary>
         public Artifact LastArtifact { get; private set; }
 
-        public System.Action<Vector3, int> OnBrushed;
+        public System.Action<Vector3, float> OnBrushed;
         public System.Action<Artifact> OnArtifactCleared;
 
         // ---------- 运行时 ----------
         SoilLayer _soil;
+        Vector3 _lastHead;
+        bool _hasLast;
+
+        Artifact _target;
+        float _progress;
+        float _leaveTimer;
 
         /// <summary>刷头中心的世界坐标。</summary>
         public Vector3 BrushWorldCenter =>
@@ -67,10 +83,25 @@ namespace SanXingDui.Dig
             }
         }
 
+        void OnEnable()
+        {
+            // 必须重置上一帧位置。
+            // 否则「上次离开时的刷头位置」和「这次启用后的位置」之间那段距离
+            // 会被当成一次巨大的刷动，进度瞬间填满，一下就刷完了。
+            _hasLast = false;
+            ResetProgress();
+        }
+
+        void OnDisable()
+        {
+            // 换工具时把没刷完的进度丢掉，避免下次切回来凭空完成
+            ResetProgress();
+            _hasLast = false;
+        }
+
         void Update()
         {
             LastFrameBrushed = false;
-            LastFrameCleared = 0;
             LastArtifact = null;
 
             var soil = FindSoil();
@@ -78,31 +109,76 @@ namespace SanXingDui.Dig
 
             Vector3 head = BrushWorldCenter;
             Vector3 c = new Vector3(head.x, 0f, head.z);
-            float r = EffectiveRadius;
 
-            // 判定一：刷头范围内还有保护土残留？有就直接清掉
-            int cleared = soil.ClearLooseAt(c, r);
-            if (cleared > 0)
-            {
-                LastFrameBrushed = true;
-                LastFrameCleared = cleared;
-                OnBrushed?.Invoke(c, cleared);
-                if (drawDebug) Debug.DrawRay(c, Vector3.up * 0.3f, Color.cyan);
-            }
+            // 刷头这一帧的位移
+            float move = 0f;
+            if (_hasLast) move = (head - _lastHead).magnitude;
+            _lastHead = head;
+            _hasLast = true;
 
-            // 判定二：刷头下面是器物，而且它的保护土已经铲完了 -> 把浮土刷掉。
-            //
-            // 这一步不能放在 cleared > 0 的分支里：
-            // 手铲把保护土铲干净之后，地上已经没有「浮土格」了，
-            // 再要求 cleared > 0 就永远走不到这里，器物上的浮土也就永远刷不掉。
+            // 找刷头下面的文物
             var art = ArtifactRegistry.FindAt(c);
-            if (art != null && !art.OverburdenCleared &&
-                soil.LooseCountInArea(art.transform.position, art.FootprintSize) <= 0)
+
+            if (art == null || art.OverburdenCleared)
             {
-                LastArtifact = art;
-                art.ClearOverburden();
-                OnArtifactCleared?.Invoke(art);
+                // 不在刷东西：过一小会儿再清进度，短暂移开不打断
+                _leaveTimer += Time.deltaTime;
+                if (_leaveTimer >= resetDelay) ResetProgress();
+                return;
             }
+
+            _leaveTimer = 0f;
+
+            // 换了一件文物，进度重来
+            if (_target != art) ResetProgress();
+            _target = art;
+            LastArtifact = art;
+
+            // 必须有实际位移才算在刷
+            if (move < minMove) return;
+
+            // 单帧位移过大 = 瞬移（切工具、传送、刚摆位），不能算进进度，
+            // 否则一下就刷完了，玩家根本没来回刷。
+            if (move > jumpThreshold) return;
+
+            LastFrameBrushed = true;
+
+            _progress += move * cleanRatePerMeter;
+
+            // 浮土模型随进度逐渐下沉、变浅，给出「快刷完了」的反馈
+            art.SetOverburdenProgress(Mathf.Clamp01(_progress));
+
+            OnBrushed?.Invoke(c, _progress);
+
+            if (_progress >= 1f)
+            {
+                _progress = 1f;
+                ClearArtifact(soil, art);
+            }
+
+            if (drawDebug) Debug.DrawRay(c, Vector3.up * 0.3f, Color.cyan);
+        }
+
+        void ClearArtifact(SoilLayer soil, Artifact art)
+        {
+            // 把这一片的土落到器物表面，避免浮土去掉后还剩一层
+            soil.ClearLooseAt(new Vector3(art.transform.position.x, 0f, art.transform.position.z),
+                              Mathf.Max(art.FootprintSize.x, art.FootprintSize.y) * 0.5f);
+
+            art.ClearOverburden();
+            OnArtifactCleared?.Invoke(art);
+
+            ResetProgress();
+        }
+
+        void ResetProgress()
+        {
+            // 先把没刷完的浮土模型恢复原样，再丢掉引用
+            if (_target != null && !_target.OverburdenCleared)
+                _target.SetOverburdenProgress(0f);
+
+            _progress = 0f;
+            _target = null;
         }
 
         SoilLayer FindSoil()
