@@ -340,11 +340,14 @@ namespace SanXingDui.Dig
 
             if (bladeBottom >= surfaceY) return;   // 刀口没入土，削不到
 
-            // 单帧最多削 maxDepthPerFrame，防止快速挥动一帧挖出深坑。
-            // 下一帧如果刀口仍在土面下，会继续削到刀口高度。
-            float targetFloor = Mathf.Max(bladeBottom, surfaceY - maxDepthPerFrame);
-            targetFloor = Mathf.Max(targetFloor, soil.BottomWorldY);
-            if (targetFloor >= surfaceY) return;   // 无土可削
+            // 单帧最多削 maxDepthPerFrame。
+            //
+            // 关键：现在这个限速交给 ScoopArea 按「每格」执行，
+            // 而不是在这里用 surfaceY 算出一个整片的 targetFloor。
+            // 整片统一削的话，铲面边缘只要压着一块高土，
+            // 中间已经削到位的格子就被一起卡住，边缘那块自己又永远削不平。
+            float cutFloor = Mathf.Max(bladeBottom, soil.BottomWorldY);
+            if (cutFloor >= surfaceY) return;   // 无土可削
 
             // ⑥ 整片削平
             //
@@ -352,7 +355,8 @@ namespace SanXingDui.Dig
             //    保护土只是颜色不同的土，谁都能铲；
             //    铲到保护土时 ScoopArea 会上报文物，下面会弹「发现文物」提示。
             //    两者差别只有铲面尺寸（手铲是铲子的一半）。
-            float removed = soil.ScoopArea(centerXZ, footprint, BladeYawDegrees, targetFloor);
+            float removed = soil.ScoopArea(centerXZ, footprint, BladeYawDegrees,
+                                           cutFloor, maxDepthPerFrame);
 
             // 不在这里调用 ClearOverburden。
             // 浮土（Artifact/Overburden 那层）只归刷子，
@@ -369,14 +373,24 @@ namespace SanXingDui.Dig
 
             if (removed <= 0f) return;
 
-            LastHitPoint = centerXZ;
+            // 传给粒子/音效的必须是「铲头真正切到土的那个点」：
+            //   XZ 用铲面中心，Y 用被削之前的土面高度再抬一点点。
+            // 用 surfaceY 而不是 targetFloor：粒子应该从土面冒出来，
+            // 而不是从削完之后的新底面往上喷。
+            // 之前这里传的是 centerXZ（Y 恒为 0），
+            // 所以不管挖多深，粒子永远在地表那个高度冒。
+            LastHitPoint = new Vector3(centerXZ.x, surfaceY + 0.01f, centerXZ.z);
             LastFrameDug = true;
             LastFrameVolume = removed;
 
             // 装载量只用于 UI 显示，不再影响能否继续铲
             if (digTool != null) digTool.AddLoad(removed);
 
-            OnScooped?.Invoke(centerXZ, removed);
+            // 传给粒子/音效的必须是「铲头真正切到土的那个点」：
+            //   XZ 用铲面中心，Y 用这一刀削到的底面高度。
+            // 之前这里传的是 centerXZ（Y 恒为 0），
+            // 所以不管挖多深，粒子永远在地表那个高度冒。
+            OnScooped?.Invoke(LastHitPoint, removed);
 
             if (drawDebug)
             {

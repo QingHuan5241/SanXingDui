@@ -1060,7 +1060,8 @@ namespace SanXingDui.Dig
         ///   铲子怎么拿、朝哪边，坑就该是什么形状。
         ///   轴对齐盒子会让「斜着铲」和「正着铲」挖出同一个朝向的坑，很假。
         /// </summary>
-        public float ScoopArea(Vector3 worldCenterXZ, Vector2 size, float yawDegrees, float cutFloorY)
+        public float ScoopArea(Vector3 worldCenterXZ, Vector2 size, float yawDegrees, float cutFloorY,
+                               float stepLimit = 0f)
         {
             EnsureBuilt();
             if (_h == null || size.x <= 0f || size.y <= 0f) return 0f;
@@ -1125,7 +1126,19 @@ namespace SanXingDui.Dig
                 float lx = dx * cos - dz * sin;
                 float lz = dx * sin + dz * cos;
 
-                if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
+                // 半格膨胀。
+                //
+                // 为什么不能只判「顶点严格落在矩形内」：
+                //   高度场是离散顶点，铲面斜着扫过时，
+                //   总有一圈格子的顶点刚好在矩形外、但格子的面其实压在铲面下面。
+                //   那些顶点永远不被削，就在矩形边界上留下一圈尖刺。
+                //   更糟的是 GetMaxHeightInArea 读到的往往正是这些尖刺，
+                //   于是 surfaceY 一直卡在尖刺高度，targetFloor 下不去，
+                //   表现为「有一块尖的地方怎么铲都铲不掉」。
+                // 要求格子中心和铲面重叠即算覆盖（= 坐标半径放大约半格），
+                // 铲面边缘就能吃满整个格子，不再残留。
+                if (Mathf.Abs(lx) > halfW + _cell * 0.7071f ||
+                    Mathf.Abs(lz) > halfD + _cell * 0.7071f) continue;
 
                 float cellFloor = floorY;
                 float artSurface = float.NaN;
@@ -1150,9 +1163,23 @@ namespace SanXingDui.Dig
 
                 if (_h[i, j] <= cellFloor) continue;
 
+                // 每格独立限速。
+                //
+                // 之前是整片统一削到 cutFloorY，而 cutFloorY 由「区域内最高土面」算出。
+                // 只要铲面边缘还压着一块没挖的高土，整片就都被压在那个深度上，
+                // 中间已经挖到位的格子永远下不去，边缘的高土自己又削不平——
+                // 这就是「剩一块尖的地方挖不掉」。
+                // 现在让每格只削自己的一层：高的削得多、矮的削得少，
+                // 几帧之后整片自然被削平，边界上的高土也能被削掉。
+                float cellTarget = cellFloor;
+                if (stepLimit > 0f)
+                    cellTarget = Mathf.Max(cellFloor, _h[i, j] - stepLimit);
+
+                if (_h[i, j] <= cellTarget) continue;
+
                 float before = _h[i, j];
-                _h[i, j] = cellFloor;
-                removed += (before - cellFloor) * _cell * _cell;
+                _h[i, j] = cellTarget;
+                removed += (before - cellTarget) * _cell * _cell;
 
                 if (_scraped[i, j]) { _scraped[i, j] = false; _scrapedCount--; }
 
@@ -1453,7 +1480,12 @@ namespace SanXingDui.Dig
                 float lx = dx * cos - dz * sin;
                 float lz = dx * sin + dz * cos;
 
-                if (Mathf.Abs(lx) > halfW || Mathf.Abs(lz) > halfD) continue;
+                // 必须和 ScoopArea 用完全相同的覆盖判定（含同样的半格膨胀），
+                // 否则这里读到的最高点和实际会削的区域对不上：
+                // 削得比这里判定的范围大，就会多削；小，就会留下尖刺。
+                if (Mathf.Abs(lx) > halfW + _cell * 0.7071f ||
+                    Mathf.Abs(lz) > halfD + _cell * 0.7071f) continue;
+
                 if (_h[i, j] > maxH) maxH = _h[i, j];
             }
 
