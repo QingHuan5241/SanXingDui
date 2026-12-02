@@ -62,7 +62,7 @@ namespace SanXingDui.Dig
 
         [Tooltip("坑壁/裙边相对顶面的明暗系数。1 = 一样亮，调小则剖面更沉")]
         [Range(0.1f, 1.5f)]
-        public float wallDarken = 0.32f;
+        public float wallDarken = 0.95f;
 
         [Tooltip("要不要生成四周侧裙边（剖面用）")]
         public bool generateSkirt = true;
@@ -117,6 +117,19 @@ namespace SanXingDui.Dig
         //   坑壁单独用不带贴图的材质，只吃顶点色，
         //   于是三层坑壁就是三条干净的颜色带 —— 这正是「分层」要看到的东西。
         readonly List<int> _trisWall = new List<int>();
+
+        // 坑壁自己的顶点（不与顶面共用）。
+        //
+        // 为什么要独立顶点
+        //   坑壁四边形如果复用顶面的 4 个角顶点，就只能共用顶面那套 0~1 的 UV，
+        //   贴图在 5cm 宽的横向空间里铺一整层高度，必然被拉成竖直糊条。
+        //   独立之后可以按「沿墙水平距离 / 竖直高度」的真实米数给 UV，
+        //   贴图像包住墙面一样均匀，剖面才有土的质感而不是一块纯色板。
+        Vector3[] _wallVerts;
+        Vector3[] _wallNormals;
+        Color[] _wallColors;
+        Vector2[] _wallUVs;
+        int _wallVertCount;
 
         // 判定为「坑壁」的最小落差，单位是格子宽度的倍数。
         // 1.2 大约相当于 50° 的坡，正常的地面起伏到不了，
@@ -380,19 +393,43 @@ namespace SanXingDui.Dig
                 if (matProtect.HasProperty("_Color")) matProtect.SetColor("_Color", protectSoilColor);
                 else matProtect.color = protectSoilColor;
 
-                // 坑壁 / 裙边：纯顶点色，不挂贴图
+                // 坑壁 / 裙边：和顶面用同一张贴图，但 UV 是按真实米数算的，
+                // 所以断面上的贴图密度和地表一致，不会被拉成竖条。
+                //
+                // 顶点色里已经带了 layerColor（见 BuildWallVertices），
+                // 这里只乘一个明暗系数，不能再乘一次 layerColor，否则会过暗。
                 var matWall = mats[2];
-                Color wallTint = layerColor * wallDarken;
-                wallTint.a = 1f;
+                Color wallTint = new Color(wallDarken, wallDarken, wallDarken, 1f);
                 if (matWall.HasProperty("_Color")) matWall.SetColor("_Color", wallTint);
-                if (matWall.HasProperty("_MainTex")) matWall.SetTexture("_MainTex", null);
 
-                // 坑壁单独给一套「几乎不分上下」的环境光，并关掉 AO。
-                // 断面朝向四面八方，用顶面那套半球光会出现一面亮一面近黑；
-                // 剖面本来就该是一整条干净的颜色带，所以这里把光照压平。
-                if (matWall.HasProperty("_AmbSky")) matWall.SetColor("_AmbSky", new Color(0.72f, 0.72f, 0.74f));
-                if (matWall.HasProperty("_AmbGround")) matWall.SetColor("_AmbGround", new Color(0.62f, 0.58f, 0.54f));
+                if (matWall.HasProperty("_MainTex"))
+                {
+                    matWall.SetTexture("_MainTex", albedoTexture);
+                    // UV 已经是世界米数 / textureTiling，这里不能再额外平铺
+                    matWall.SetTextureScale("_MainTex", Vector2.one);
+                }
+                if (matWall.HasProperty("_BumpMap") && normalTexture != null)
+                {
+                    matWall.SetTexture("_BumpMap", normalTexture);
+                    matWall.SetFloat("_BumpScale", 0.9f);
+                    matWall.SetTextureScale("_BumpMap", Vector2.one);
+                    matWall.EnableKeyword("_NORMALMAP");
+                }
+
+                // 坑壁给一套「几乎不分上下」的高亮环境光，并关掉高度场 AO。
+                // 断面朝向四面八方，主光只能照亮其中两面，
+                // 剩下两面全靠环境光——之前那套 0.62/0.50 亮度下背光面还是发黑。
+                // 把天地两色都提到接近 1，让四个朝向的亮度基本一致，
+                // 剖面才能读成一条完整的土层色带而不是黑一半亮一半。
+                if (matWall.HasProperty("_AmbSky")) matWall.SetColor("_AmbSky", new Color(0.95f, 0.96f, 1.00f));
+                if (matWall.HasProperty("_AmbGround")) matWall.SetColor("_AmbGround", new Color(0.88f, 0.84f, 0.78f));
                 if (matWall.HasProperty("_AoStrength")) matWall.SetFloat("_AoStrength", 0f);
+
+                // 坑壁双面渲染。
+                // 断面是从顶面高度场里「掉」下去形成的，绕序天生不稳定，
+                // 单面渲染很容易朝内被剔除，表现为坑壁变成一块背景色的空洞。
+                // 双面渲染顺便让玩家从坑内往外看时也能看到剖面。
+                if (matWall.HasProperty("_Cull")) matWall.SetFloat("_Cull", 0f);
             }
 
             EnsureCollider();
@@ -616,7 +653,137 @@ namespace SanXingDui.Dig
 
             ApplySkirtVertices();
 
+            // 坑壁顶点必须在 CombineVerts 之前准备好，
+            // 而且要和 ApplyTriangles 用完全相同的遍历顺序，
+            // 否则三角形会索引到别的墙上，坑壁就串了。
+            BuildWallVertices();
+
             CombineVerts();
+        }
+
+        /// <summary>
+        /// 给每个「坑壁四边形」生成 4 个独立顶点。
+        ///
+        /// 顶点顺序（与下面的三角形绕序对应）：
+        ///   0 = 角00   1 = 角10   2 = 角01   3 = 角11
+        /// UV 用真实米数：横轴沿墙走、纵轴沿高度走，
+        /// 所以不管是 0.2 米还是 0.7 米深的断面，贴图密度都一样，
+        /// 不会再被拉成竖条。
+        /// </summary>
+        void BuildWallVertices()
+        {
+            int n = resolution;
+            int quadCount = 0;
+
+            // 第一遍：数一下有多少个坑壁四边形，按需扩容
+            for (int j = 0; j < n - 1; j++)
+            for (int i = 0; i < n - 1; i++)
+            {
+                if (_cleared[i, j] && _cleared[i + 1, j] &&
+                    _cleared[i, j + 1] && _cleared[i + 1, j + 1])
+                    continue;
+
+                bool isProtect = _loose != null &&
+                    (_loose[i, j] || _loose[i + 1, j] || _loose[i, j + 1] || _loose[i + 1, j + 1]);
+                if (isProtect) continue;
+
+                float hmin = Mathf.Min(Mathf.Min(_h[i, j], _h[i + 1, j]),
+                                       Mathf.Min(_h[i, j + 1], _h[i + 1, j + 1]));
+                float hmax = Mathf.Max(Mathf.Max(_h[i, j], _h[i + 1, j]),
+                                       Mathf.Max(_h[i, j + 1], _h[i + 1, j + 1]));
+                if ((hmax - hmin) > _cell * WallSlopeThreshold) quadCount++;
+            }
+
+            int need = quadCount * 4;
+            if (_wallVerts == null || _wallVerts.Length < need)
+            {
+                _wallVerts = new Vector3[need];
+                _wallNormals = new Vector3[need];
+                _wallColors = new Color[need];
+                _wallUVs = new Vector2[need];
+            }
+            _wallVertCount = need;
+
+            if (need == 0) return;
+
+            // 贴图密度：按世界米数铺，1 个贴图单位 = 多少米沿用 textureTiling
+            float texScale = Mathf.Max(0.1f, textureTiling);
+            float ao = 0.92f;   // 断面本来就该比顶面暗一点，给它一个固定值，不再用高度场 AO
+
+            int w = 0;
+            for (int j = 0; j < n - 1; j++)
+            for (int i = 0; i < n - 1; i++)
+            {
+                if (_cleared[i, j] && _cleared[i + 1, j] &&
+                    _cleared[i, j + 1] && _cleared[i + 1, j + 1])
+                    continue;
+
+                bool isProtect = _loose != null &&
+                    (_loose[i, j] || _loose[i + 1, j] || _loose[i, j + 1] || _loose[i + 1, j + 1]);
+                if (isProtect) continue;
+
+                float h00 = _h[i, j], h10 = _h[i + 1, j], h01 = _h[i, j + 1], h11 = _h[i + 1, j + 1];
+                float hmin = Mathf.Min(Mathf.Min(h00, h10), Mathf.Min(h01, h11));
+                float hmax = Mathf.Max(Mathf.Max(h00, h10), Mathf.Max(h01, h11));
+                if ((hmax - hmin) <= _cell * WallSlopeThreshold) continue;
+
+                // 四个角的局部坐标（顶点已减 _baseY，世界高度转局部）
+                var a00 = new Vector3(i * _cell, h00 - _baseY, j * _cell);
+                var a10 = new Vector3((i + 1) * _cell, h10 - _baseY, j * _cell);
+                var a01 = new Vector3(i * _cell, h01 - _baseY, (j + 1) * _cell);
+                var a11 = new Vector3((i + 1) * _cell, h11 - _baseY, (j + 1) * _cell);
+
+                // 用对角线叉乘求面法线，再统一朝上修正。
+                // 高度场在断面上梯度极大，顶点法线插值会穿过零点，
+                // 这里直接用平直法线，断面反而更干净。
+                Vector3 nrm = Vector3.Cross(a10 - a00, a01 - a00);
+                if (nrm.sqrMagnitude < 1e-12f) nrm = Vector3.up;
+                nrm.Normalize();
+                if (nrm.y < 0f) nrm = -nrm;
+
+                _wallVerts[w + 0] = a00;
+                _wallVerts[w + 1] = a10;
+                _wallVerts[w + 2] = a01;
+                _wallVerts[w + 3] = a11;
+
+                // UV：横轴取该点的世界 XZ（沿墙方向自然连续，相邻墙段不会跳），
+// 纵轴取世界高度。全部除以 textureTiling，和顶面密度一致。
+                // 这样整面坑壁是一张连续贴图，接缝处对得上。
+                float u00 = (i * _cell) / texScale;
+                float u10 = ((i + 1) * _cell) / texScale;
+                float u01 = (i * _cell) / texScale;
+                float u11 = ((i + 1) * _cell) / texScale;
+
+                // 沿 X 走的墙用 x 当 u、沿 Z 走的墙用 z 当 u，
+                // 两种墙各用各的世界坐标轴，才不会一边被压成一条线。
+                bool alongX = Mathf.Abs(h10 - h00) <= Mathf.Abs(h01 - h00);
+                if (!alongX)
+                {
+                    u00 = (j * _cell) / texScale;
+                    u10 = (j * _cell) / texScale;
+                    u01 = ((j + 1) * _cell) / texScale;
+                    u11 = ((j + 1) * _cell) / texScale;
+                }
+
+                float v00 = h00 / texScale, v10 = h10 / texScale;
+                float v01 = h01 / texScale, v11 = h11 / texScale;
+
+                _wallUVs[w + 0] = new Vector2(u00, v00);
+                _wallUVs[w + 1] = new Vector2(u10, v10);
+                _wallUVs[w + 2] = new Vector2(u01, v01);
+                _wallUVs[w + 3] = new Vector2(u11, v11);
+
+                // 顶点色沿用该格子的层色（保护土已排除在外）
+                Color c = layerColor;
+                c.a = ao;
+                for (int v = 0; v < 4; v++)
+                {
+                    _wallNormals[w + v] = nrm;
+                    _wallColors[w + v] = c;
+                }
+
+                w += 4;
+            }
         }
 
         void ApplySkirtVertices()
@@ -692,11 +859,16 @@ namespace SanXingDui.Dig
         void CombineVerts()
         {
             int surfaceCount = _verts.Length;
+            int wallCount = _wallVertCount;
             int skirtCount = (_skirtVerts != null) ? _skirtVerts.Length : 0;
-            int total = surfaceCount + skirtCount;
+            int total = surfaceCount + wallCount + skirtCount;
 
-            // 缓冲区大小是固定的（顶点数在 Build 时确定），
-            // 第一次分配后一直复用，不再产生垃圾
+            // 按 total 精确分配。
+            //
+            // 之前试过「只增不减」复用缓冲区，但顶点数会随坑壁数量变化，
+            // 四个数组只要有一个和 total 不一致，后面 Array.Copy / 下标赋值就会越界。
+            // 坑壁数量只在挖穿/回填时变化，重分配的频率很低，
+            // 用精确长度换掉一整类越界 bug 是划算的。
             if (_allVerts == null || _allVerts.Length != total)
             {
                 _allVerts = new Vector3[total];
@@ -710,26 +882,39 @@ namespace SanXingDui.Dig
             Array.Copy(_colors, 0, _allColors, 0, surfaceCount);
             Array.Copy(_uvs, 0, _allUVs, 0, surfaceCount);
 
+            int wBase = surfaceCount;
+
+            if (wallCount > 0)
+            {
+                Array.Copy(_wallVerts, 0, _allVerts, wBase, wallCount);
+                Array.Copy(_wallNormals, 0, _allNormals, wBase, wallCount);
+                Array.Copy(_wallColors, 0, _allColors, wBase, wallCount);
+                Array.Copy(_wallUVs, 0, _allUVs, wBase, wallCount);
+            }
+
             if (skirtCount > 0)
             {
-                Array.Copy(_skirtVerts, 0, _allVerts, surfaceCount, skirtCount);
-                Array.Copy(_skirtNormals, 0, _allNormals, surfaceCount, skirtCount);
-                Array.Copy(_skirtColors, 0, _allColors, surfaceCount, skirtCount);
+                int sBase = wBase + wallCount;
+
+                Array.Copy(_skirtVerts, 0, _allVerts, sBase, skirtCount);
+                Array.Copy(_skirtNormals, 0, _allNormals, sBase, skirtCount);
+                Array.Copy(_skirtColors, 0, _allColors, sBase, skirtCount);
 
                 // 裙边 UV 用平面投影，避免拉成一条糊
                 float t = Mathf.Max(0.01f, uvTiling);
                 for (int k = 0; k < skirtCount; k++)
                 {
                     Vector3 p = _skirtVerts[k];
-                    _allUVs[surfaceCount + k] = new Vector2((p.x + p.z) / t, (p.y + 1f) / t);
+                    _allUVs[sBase + k] = new Vector2((p.x + p.z) / t, (p.y + 1f) / t);
                 }
             }
 
-            // 缓冲区长度正好等于 total，可以直接传数组（Unity 支持数组重载）
-            _mesh.SetVertices(_allVerts);
-            _mesh.SetNormals(_allNormals);
-            _mesh.SetColors(_allColors);
-            _mesh.SetUVs(0, _allUVs);
+            // 缓冲区只增不减，所以必须明确告诉 Unity 实际用了多少个顶点，
+            // 否则会把后面没用的空顶点也画进去。
+            _mesh.SetVertices(_allVerts, 0, total);
+            _mesh.SetNormals(_allNormals, 0, total);
+            _mesh.SetColors(_allColors, 0, total);
+            _mesh.SetUVs(0, _allUVs, 0, total);
 
             // 法线贴图需要切线空间。只有真的挂了法线图才算，省掉没贴图时的开销。
             if (normalTexture != null) _mesh.RecalculateTangents();
@@ -744,6 +929,11 @@ namespace SanXingDui.Dig
             _tris.Clear();
             _trisProtect.Clear();
             _trisWall.Clear();
+
+            // 顶点布局：顶面(n*n) → 坑壁(_wallVertCount) → 裙边(_skirtVerts)
+            int wallSlot = 0;
+            int wallBase = n * n;
+            int skirtBase = wallBase + _wallVertCount;
 
             // 顶面
             for (int j = 0; j < n - 1; j++)
@@ -764,32 +954,43 @@ namespace SanXingDui.Dig
                 bool isProtect = _loose != null &&
                     (_loose[i, j] || _loose[i + 1, j] || _loose[i, j + 1] || _loose[i + 1, j + 1]);
 
-                // 落差很大的四边形是挖穿留下的断面（坑壁），
-                // 贴图在这上面会被拉成条，单独走无贴图材质。
+                // 落差很大的四边形是挖穿留下的断面（坑壁）。
+                // 坑壁有自己的一套顶点（见 BuildWallVertices），
+                // 所以这里不能再用 v00 这些顶面索引，要按顺序取坑壁顶点。
                 float h00 = _h[i, j], h10 = _h[i + 1, j], h01 = _h[i, j + 1], h11 = _h[i + 1, j + 1];
                 float hmin = Mathf.Min(Mathf.Min(h00, h10), Mathf.Min(h01, h11));
                 float hmax = Mathf.Max(Mathf.Max(h00, h10), Mathf.Max(h01, h11));
                 bool isWall = (hmax - hmin) > _cell * WallSlopeThreshold;
 
-                var dst = isProtect ? _trisProtect : (isWall ? _trisWall : _tris);
+                if (isWall && !isProtect)
+                {
+                    // BuildWallVertices 按同样的双重循环顺序生成顶点，
+                    // 这里按递增索引拼接，两边天然对齐。
+                    int wb = wallBase + wallSlot * 4;
+                    _trisWall.Add(wb + 0); _trisWall.Add(wb + 1); _trisWall.Add(wb + 3);
+                    _trisWall.Add(wb + 0); _trisWall.Add(wb + 3); _trisWall.Add(wb + 2);
+                    wallSlot++;
+                    continue;
+                }
+
+                var dst = isProtect ? _trisProtect : _tris;
 
                 // 绕序保证法线朝 +Y
                 dst.Add(v00); dst.Add(v01); dst.Add(v11);
                 dst.Add(v00); dst.Add(v11); dst.Add(v10);
             }
 
-            // 裙边（索引写在顶面之后）
+            // 裙边（顶点排在坑壁之后）
             int skirtCount = (_skirtVerts != null) ? _skirtVerts.Length : 0;
             if (skirtCount > 0)
             {
-                int baseIdx = n * n;
                 int segs = n - 1;
                 int quadCount = segs * 4;
 
-                // 裙边也是垂直面，同样没贴图空间，跟坑壁一起走无贴图材质
+                // 裙边也是垂直面，跟坑壁一起走同一个材质
                 for (int q = 0; q < quadCount; q++)
                 {
-                    int o = baseIdx + q * 4;
+                    int o = skirtBase + q * 4;
                     // 上起(0) 上终(1) 下起(2) 下终(3)
                     _trisWall.Add(o + 0); _trisWall.Add(o + 2); _trisWall.Add(o + 3);
                     _trisWall.Add(o + 0); _trisWall.Add(o + 3); _trisWall.Add(o + 1);
@@ -1183,6 +1384,35 @@ namespace SanXingDui.Dig
             int i = Mathf.Clamp(Mathf.RoundToInt((worldPoint.x - _origin.x) / _cell), 0, n - 1);
             int j = Mathf.Clamp(Mathf.RoundToInt((worldPoint.z - _origin.z) / _cell), 0, n - 1);
             return _h[i, j];
+        }
+
+        /// <summary>
+        /// 这个土层在 XZ 上是否覆盖该点。
+        /// 网格要按层往下投影时，必须先问清某点归哪几层管，
+        /// 否则外层（比如隔梁范围）也会被算进来。
+        /// </summary>
+        public bool CoversWorldXZ(Vector3 worldPoint)
+        {
+            EnsureBuilt();
+            if (_h == null) return false;
+            float lx = worldPoint.x - _origin.x;
+            float lz = worldPoint.z - _origin.z;
+            return lx >= -_cell * 0.5f && lz >= -_cell * 0.5f &&
+                   lx <= worldSize + _cell * 0.5f && lz <= worldSize + _cell * 0.5f;
+        }
+
+        /// <summary>
+        /// 该点所在格子是否已经挖穿（挖到本层底面）。
+        /// 网格靠它判断「这一层过去了、该看下一层的高度了」。
+        /// </summary>
+        public bool IsClearedAt(Vector3 worldPoint)
+        {
+            EnsureBuilt();
+            if (_h == null) return true;
+            int n = resolution;
+            int i = Mathf.Clamp(Mathf.RoundToInt((worldPoint.x - _origin.x) / _cell), 0, n - 1);
+            int j = Mathf.Clamp(Mathf.RoundToInt((worldPoint.z - _origin.z) / _cell), 0, n - 1);
+            return _cleared[i, j];
         }
 
         /// <summary>

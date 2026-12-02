@@ -12,7 +12,12 @@ namespace SanXingDui.EditorTools
     /// 分层
     ///   表土     0     ~ -0.2    grass_soil   灰褐
     ///   文化层  -0.2   ~ -0.8    sand_rocks   黄褐（文物埋在这层）
-    ///   生土    -0.8   ~ -1.5    rock_jagged  浅黄
+    ///   生土    -0.8   ~ -1.5    pebbles      浅灰褐
+    ///
+    /// 生土为什么不用 rock_jagged
+    ///   那张图带大片绿色苔藓。0.8 米以下的生土出现绿色不合理，
+    ///   学生会读成植被。pebbles 是均匀的灰褐细砂含小石子，
+    ///   没有植被、颗粒一致，才是「未扰动的原生土」该有的样子。
     ///
     /// 为什么每层一个 SoilLayer 对象
     ///   挖掘就是「压低高度场」。一个 SoilLayer 只有一张高度场，
@@ -32,8 +37,8 @@ namespace SanXingDui.EditorTools
         static readonly (string name, string albedo, string normal, float top, float bottom, Color color)[] Layers =
         {
             ("SoilLayer_Top",       "grass_soil",  "grass_soil_normal",   0.0f, -0.2f, new Color(1.35f, 1.15f, 0.88f)),
-            ("SoilLayer_Cultural",  "sand_rocks",  "sand_rocks_normal",  -0.2f, -0.8f, new Color(1.45f, 1.20f, 0.85f)),
-            ("SoilLayer_Subsoil",   "rock_jagged", "rock_jagged_normal", -0.8f, -1.5f, new Color(1.55f, 1.40f, 1.10f)),
+            ("SoilLayer_Cultural",  "sand_rocks",  "sand_rocks_normal",  -0.2f, -0.8f, new Color(1.10f, 0.92f, 0.66f)),
+            ("SoilLayer_Subsoil",   "pebbles",     "pebbles_normal",     -0.8f, -1.5f, new Color(1.70f, 1.55f, 1.28f)),
         };
 
         [MenuItem("工具/考古/重建三层土")]

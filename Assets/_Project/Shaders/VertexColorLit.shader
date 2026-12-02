@@ -26,6 +26,7 @@ Shader "SanXingDui/VertexColorLit"
         _AmbSky ("Ambient Sky", Color) = (0.46, 0.47, 0.52, 1)
         _AmbGround ("Ambient Ground", Color) = (0.26, 0.22, 0.17, 1)
         _AoStrength ("AO Strength", Range(0,1)) = 1
+        _Cull ("Cull", Float) = 2
     }
 
     SubShader
@@ -36,7 +37,7 @@ Shader "SanXingDui/VertexColorLit"
         Pass
         {
             Tags { "LightMode"="ForwardBase" }
-            Cull Back
+            Cull [_Cull]
             ZWrite On
 
             CGPROGRAM
@@ -56,6 +57,7 @@ Shader "SanXingDui/VertexColorLit"
             fixed4 _AmbSky;
             fixed4 _AmbGround;
             half _AoStrength;
+            float _Cull;
 
             struct appdata
             {
