@@ -479,17 +479,34 @@ namespace SanXingDui.Dig
         /// <summary>供 SoilLayer 在重建后回调，重新标记浮土。</summary>
         public void MarkSoilAsLoosePublic() { MarkSoilAsLoose(); }
 
+        // 上次标记时的土层，用来避免重复标记刷屏。
+        // OnEnable 可能被反复触发（物件被禁用/启用、编辑器重载），
+        // 而标记本身是幂等的，没必要每次都做一遍。
+        SoilLayer _looseMarkedOn;
+
         void MarkSoilAsLoose()
         {
+            if (OverburdenCleared) return;
+
             var soil = FindSoil();
             if (soil == null) return;
+
+            // 同一层土已经标过就跳过。
+            // 位置真变了才需要重标（LateUpdate 里会判断）。
+            if (_looseMarkedOn == soil && _markedPos == transform.position) return;
 
             Vector2 size = new Vector2(_halfX * 2.4f, _halfZ * 2.4f);
             float topY = transform.position.y + _halfY + overburdenThickness + 0.02f;
             int n = soil.MarkLooseSoil(transform.position, size, topY);
+
+            _looseMarkedOn = soil;
+            _markedPos = transform.position;
+
             if (n > 0)
                 Debug.Log($"[Artifact] {displayName} 标记浮土 {n} 格");
         }
+
+        Vector3 _markedPos;
 
         SoilLayer FindSoil()
         {

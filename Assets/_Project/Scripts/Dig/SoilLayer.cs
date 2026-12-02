@@ -40,6 +40,16 @@ namespace SanXingDui.Dig
         [Header("外观")]
         public Material layerMaterial;
 
+        [Header("贴图（留空则用纯色）")]
+        [Tooltip("底色贴图。会和 layerColor 相乘，所以颜色仍然由 layerColor 控制")]
+        public Texture2D albedoTexture;
+
+        [Tooltip("法线贴图。导入时必须把 Texture Type 设成 Normal map")]
+        public Texture2D normalTexture;
+
+        [Tooltip("贴图平铺：几米一次重复。数值越小图案越大")]
+        public float textureTiling = 2f;
+
         /// <summary>土层自动材质的着色器名。这个着色器会把顶点色当反照率。</summary>
         public const string VertexColorShaderName = "SanXingDui/VertexColorLit";
         public Color layerColor = new Color(0.42f, 0.34f, 0.24f);
@@ -49,6 +59,10 @@ namespace SanXingDui.Dig
 
         [Tooltip("侧壁（隔梁剖面）颜色，比顶面深，做出硬色带")]
         public Color sideWallColor = new Color(0.30f, 0.24f, 0.17f);
+
+        [Tooltip("坑壁/裙边相对顶面的明暗系数。1 = 一样亮，调小则剖面更沉")]
+        [Range(0.1f, 1.5f)]
+        public float wallDarken = 0.32f;
 
         [Tooltip("要不要生成四周侧裙边（剖面用）")]
         public bool generateSkirt = true;
@@ -93,6 +107,21 @@ namespace SanXingDui.Dig
         // 这样三种土用材质颜色区分，不依赖顶点色
         // （这套土层的材质始终读不到顶点色，换过三种着色器都没用）。
         readonly List<int> _trisProtect = new List<int>();
+
+        // 挖出来的坑壁（近乎垂直的四边形）单独放第三个子网格。
+        //
+        // 为什么必须拆出来
+        //   高度场里一格只有 5cm 宽，坑壁却有一整层的落差（0.2 / 0.6 / 0.7 米）。
+        //   同一个四边形横跨 5cm、竖跨 0.6 米，UV 只能在 5cm 里铺一遍，
+        //   贴图就被拉成一道道竖直的糊条，看着像木纹，完全不像剖面。
+        //   坑壁单独用不带贴图的材质，只吃顶点色，
+        //   于是三层坑壁就是三条干净的颜色带 —— 这正是「分层」要看到的东西。
+        readonly List<int> _trisWall = new List<int>();
+
+        // 判定为「坑壁」的最小落差，单位是格子宽度的倍数。
+        // 1.2 大约相当于 50° 的坡，正常的地面起伏到不了，
+        // 只有挖穿留下的断面才会超过。
+        const float WallSlopeThreshold = 1.2f;
 
         // 裙边顶点（与顶面顶点分开，才能有朝外的法线）
         Vector3[] _skirtVerts;
@@ -257,7 +286,7 @@ namespace SanXingDui.Dig
 
             if (_mesh == null)
             {
-                _mesh = new Mesh { name = $"SoilLayer_{name}" };
+                _mesh = new Mesh { name = name };
                 _mesh.indexFormat = vcount > 65000
                     ? UnityEngine.Rendering.IndexFormat.UInt32
                     : UnityEngine.Rendering.IndexFormat.UInt16;
@@ -285,8 +314,13 @@ namespace SanXingDui.Dig
                     // 那种材质不读顶点色，保护土和普通土看起来一模一样。
                     // 所以只要发现当前着色器不是顶点色版，就重新生成一次。
                     var cur = _mr.sharedMaterial;
+                    // 除了着色器不对，贴图/颜色变了也要重建材质，
+                    // 否则改了 albedoTexture、layerColor 后不会生效。
                     bool needNew = cur == null || cur.shader == null ||
-                                   cur.shader.name != VertexColorShaderName;
+                                   cur.shader.name != VertexColorShaderName ||
+                                   _matTexCached != albedoTexture ||
+                                   _matNormalCached != normalTexture ||
+                                   _matColorCached != layerColor;
                     if (needNew)
                     {
                         // 旧材质是运行时生成的，换掉时顺手销毁，避免泄漏
@@ -296,28 +330,69 @@ namespace SanXingDui.Dig
                             else DestroyImmediate(cur);
                         }
                         _mr.sharedMaterial = MakeFallbackMaterial(layerColor);
+                        _matTexCached = albedoTexture;
+                        _matNormalCached = normalTexture;
+                        _matColorCached = layerColor;
                     }
                 }
+
+                // 每次都把贴图/颜色刷一遍。
+                // 不放在 needNew 分支里，是因为材质可能是旧版本存下来的，
+                // 那时还没有贴图字段，光靠 needNew 判断不一定能覆盖到。
+                ApplyMaterialParams(_mr.sharedMaterial, layerColor);
 
                 _mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 _mr.receiveShadows = true;
 
                 // 第二个子网格 = 保护土，用深色材质。
-                // 三种土就靠材质区分：生土（棕）/ 保护土（深褐）/ 浮土（浅，由 Artifact 的 Overburden 表现）。
+                // 三个子网格就靠材质区分：
+                //   0 生土（带贴图）/ 1 保护土（深褐）/ 2 坑壁与裙边（纯色，无贴图）
+                //
+                // 注意：这两块材质有可能被早先版本存进了场景（材质实例会跟着场景序列化）。
+                // 所以不能只在「材质名不对」时重建，否则改了 wallDarken、保护土颜色
+                // 之后场景里那份旧材质会一直留着，怎么调都不生效。
+                // 这里改成每次 Build 都重新写一遍参数，重建和复用两条路都会刷新。
                 var mats = _mr.sharedMaterials;
                 Material matNormal = _mr.sharedMaterial;
-                bool needProtect = mats == null || mats.Length < 2 || mats[1] == null;
-                if (!needProtect && mats[1].name != ProtectMatName) needProtect = true;
+                bool needNewMats = mats == null || mats.Length < 3 ||
+                                   mats[1] == null || mats[1].name != ProtectMatName ||
+                                   mats[2] == null || mats[2].name != WallMatName;
 
-                if (needProtect)
+                if (needNewMats)
                 {
-                    if (mats != null && mats.Length >= 2 && mats[1] != null)
+                    if (mats != null)
+                        for (int i = 1; i < mats.Length; i++)
+                        {
+                            if (mats[i] == null) continue;
+                            if (Application.isPlaying) Destroy(mats[i]);
+                            else DestroyImmediate(mats[i]);
+                        }
+
+                    _mr.sharedMaterials = new Material[]
                     {
-                        if (Application.isPlaying) Destroy(mats[1]);
-                        else DestroyImmediate(mats[1]);
-                    }
-                    _mr.sharedMaterials = new Material[] { matNormal, GetProtectMaterial() };
+                        matNormal, GetProtectMaterial(), GetWallMaterial()
+                    };
+                    mats = _mr.sharedMaterials;
                 }
+
+                // 保护土：只是颜色不同的一种土
+                var matProtect = mats[1];
+                if (matProtect.HasProperty("_Color")) matProtect.SetColor("_Color", protectSoilColor);
+                else matProtect.color = protectSoilColor;
+
+                // 坑壁 / 裙边：纯顶点色，不挂贴图
+                var matWall = mats[2];
+                Color wallTint = layerColor * wallDarken;
+                wallTint.a = 1f;
+                if (matWall.HasProperty("_Color")) matWall.SetColor("_Color", wallTint);
+                if (matWall.HasProperty("_MainTex")) matWall.SetTexture("_MainTex", null);
+
+                // 坑壁单独给一套「几乎不分上下」的环境光，并关掉 AO。
+                // 断面朝向四面八方，用顶面那套半球光会出现一面亮一面近黑；
+                // 剖面本来就该是一整条干净的颜色带，所以这里把光照压平。
+                if (matWall.HasProperty("_AmbSky")) matWall.SetColor("_AmbSky", new Color(0.72f, 0.72f, 0.74f));
+                if (matWall.HasProperty("_AmbGround")) matWall.SetColor("_AmbGround", new Color(0.62f, 0.58f, 0.54f));
+                if (matWall.HasProperty("_AoStrength")) matWall.SetFloat("_AoStrength", 0f);
             }
 
             EnsureCollider();
@@ -352,6 +427,11 @@ namespace SanXingDui.Dig
         Material _matProtect;
         const string ProtectMatName = "SoilLayer_ProtectMat";
 
+        // 上次生成材质时用的参数，用来判断需不需要重建
+        Texture2D _matTexCached;
+        Texture2D _matNormalCached;
+        Color _matColorCached;
+
         /// <summary>保护土用的材质（第二个子网格）。</summary>
         Material GetProtectMaterial()
         {
@@ -369,7 +449,77 @@ namespace SanXingDui.Dig
             return _matProtect;
         }
 
-        static Material MakeFallbackMaterial(Color c)
+        Material _matWall;
+        const string WallMatName = "SoilLayer_WallMat";
+
+        /// <summary>
+        /// 坑壁 / 裙边用的材质（第三个子网格）：纯顶点色，不挂贴图。
+        ///
+        /// 为什么不留贴图
+        ///   坑壁是一个横跨 5cm、竖跨 0.2~0.7 米的四边形，
+        ///   贴图在这么窄的 UV 空间里铺一遍，必然被拉成竖直的糊条。
+        ///   干脆不给贴图，只吃顶点色（顶点色里已经有逐格的噪声），
+        ///   于是每一层坑壁就是一条干净、略有斑驳的颜色带。
+        /// </summary>
+        Material GetWallMaterial()
+        {
+            Color want = layerColor * wallDarken;
+            want.a = 1f;
+
+            if (_matWall != null && _matWall.shader != null &&
+                _matWall.shader.name == VertexColorShaderName &&
+                _matWall.color == want)
+                return _matWall;
+
+            if (_matWall != null)
+            {
+                if (Application.isPlaying) Destroy(_matWall);
+                else DestroyImmediate(_matWall);
+            }
+
+            // 坑壁也要吃同一套半球环境光，否则背光面会和顶面割裂开
+            var sh = Shader.Find(VertexColorShaderName);
+            if (sh == null) sh = Shader.Find("Standard");
+            if (sh == null) sh = Shader.Find("Diffuse");
+
+            _matWall = new Material(sh) { name = WallMatName };
+            if (_matWall.HasProperty("_Color")) _matWall.SetColor("_Color", want);
+            if (_matWall.HasProperty("_MainTex")) _matWall.SetTexture("_MainTex", null);
+            if (_matWall.HasProperty("_Glossiness")) _matWall.SetFloat("_Glossiness", 0.08f);
+            return _matWall;
+        }
+
+        /// <summary>把颜色/贴图写进材质。可以重复调用，幂等。</summary>
+        void ApplyMaterialParams(Material mat, Color c)
+        {
+            if (mat == null) return;
+
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
+
+            float tile = Mathf.Max(0.1f, textureTiling);
+            var scale = new Vector2(worldSize / tile, worldSize / tile);
+
+            if (mat.HasProperty("_MainTex"))
+            {
+                mat.SetTexture("_MainTex", albedoTexture);
+                mat.SetTextureScale("_MainTex", scale);
+            }
+            else
+            {
+                Debug.LogWarning($"[SoilLayer] {name} 材质没有 _MainTex 属性，贴图无法应用");
+            }
+
+            if (mat.HasProperty("_BumpMap") && normalTexture != null)
+            {
+                mat.SetTexture("_BumpMap", normalTexture);
+                mat.SetFloat("_BumpScale", 0.9f);
+                mat.SetTextureScale("_BumpMap", scale);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+        }
+
+        Material MakeFallbackMaterial(Color c)
         {
             Shader shader = null;
 
@@ -401,9 +551,27 @@ namespace SanXingDui.Dig
             var mat = new Material(shader) { name = "SoilLayer_AutoMat" };
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.15f);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.12f);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
-            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.15f);
+            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.12f);
+
+            // 贴图：底色和 layerColor 相乘，所以颜色仍由 layerColor 控制
+            if (albedoTexture != null && mat.HasProperty("_MainTex"))
+            {
+                mat.SetTexture("_MainTex", albedoTexture);
+                mat.SetTextureScale("_MainTex", new Vector2(worldSize / Mathf.Max(0.1f, textureTiling),
+                                                            worldSize / Mathf.Max(0.1f, textureTiling)));
+            }
+
+            if (normalTexture != null && mat.HasProperty("_BumpMap"))
+            {
+                mat.SetTexture("_BumpMap", normalTexture);
+                mat.SetFloat("_BumpScale", 0.9f);
+                mat.EnableKeyword("_NORMALMAP");
+                mat.SetTextureScale("_BumpMap", new Vector2(worldSize / Mathf.Max(0.1f, textureTiling),
+                                                            worldSize / Mathf.Max(0.1f, textureTiling)));
+            }
+
             return mat;
         }
 
@@ -441,8 +609,9 @@ namespace SanXingDui.Dig
                 c.a = ao;
                 _colors[k] = c;
 
-                float tiling = Mathf.Max(0.01f, uvTiling);
-                _uvs[k] = new Vector2(i * _cell / tiling, j * _cell / tiling);
+                // UV 铺 0~1 覆盖整块土层；平铺次数由材质的 SetTextureScale 控制。
+                // 这样换贴图时不用动网格，直接调 textureTiling 就行。
+                _uvs[k] = new Vector2((float)i / (n - 1), (float)j / (n - 1));
             }
 
             ApplySkirtVertices();
@@ -562,6 +731,9 @@ namespace SanXingDui.Dig
             _mesh.SetColors(_allColors);
             _mesh.SetUVs(0, _allUVs);
 
+            // 法线贴图需要切线空间。只有真的挂了法线图才算，省掉没贴图时的开销。
+            if (normalTexture != null) _mesh.RecalculateTangents();
+
             _allCount = total;
         }
 
@@ -571,6 +743,7 @@ namespace SanXingDui.Dig
             int n = resolution;
             _tris.Clear();
             _trisProtect.Clear();
+            _trisWall.Clear();
 
             // 顶面
             for (int j = 0; j < n - 1; j++)
@@ -591,7 +764,14 @@ namespace SanXingDui.Dig
                 bool isProtect = _loose != null &&
                     (_loose[i, j] || _loose[i + 1, j] || _loose[i, j + 1] || _loose[i + 1, j + 1]);
 
-                var dst = isProtect ? _trisProtect : _tris;
+                // 落差很大的四边形是挖穿留下的断面（坑壁），
+                // 贴图在这上面会被拉成条，单独走无贴图材质。
+                float h00 = _h[i, j], h10 = _h[i + 1, j], h01 = _h[i, j + 1], h11 = _h[i + 1, j + 1];
+                float hmin = Mathf.Min(Mathf.Min(h00, h10), Mathf.Min(h01, h11));
+                float hmax = Mathf.Max(Mathf.Max(h00, h10), Mathf.Max(h01, h11));
+                bool isWall = (hmax - hmin) > _cell * WallSlopeThreshold;
+
+                var dst = isProtect ? _trisProtect : (isWall ? _trisWall : _tris);
 
                 // 绕序保证法线朝 +Y
                 dst.Add(v00); dst.Add(v01); dst.Add(v11);
@@ -606,18 +786,20 @@ namespace SanXingDui.Dig
                 int segs = n - 1;
                 int quadCount = segs * 4;
 
+                // 裙边也是垂直面，同样没贴图空间，跟坑壁一起走无贴图材质
                 for (int q = 0; q < quadCount; q++)
                 {
                     int o = baseIdx + q * 4;
                     // 上起(0) 上终(1) 下起(2) 下终(3)
-                    _tris.Add(o + 0); _tris.Add(o + 2); _tris.Add(o + 3);
-                    _tris.Add(o + 0); _tris.Add(o + 3); _tris.Add(o + 1);
+                    _trisWall.Add(o + 0); _trisWall.Add(o + 2); _trisWall.Add(o + 3);
+                    _trisWall.Add(o + 0); _trisWall.Add(o + 3); _trisWall.Add(o + 1);
                 }
             }
 
-            _mesh.subMeshCount = 2;
+            _mesh.subMeshCount = 3;
             _mesh.SetTriangles(_tris, 0);
             _mesh.SetTriangles(_trisProtect, 1);
+            _mesh.SetTriangles(_trisWall, 2);
 
             // Bounds 只在几何范围真的变化时才重算。
             // 顶面高度变化不影响 XZ 范围，竖向范围用 topY/bottomY 直接算，
