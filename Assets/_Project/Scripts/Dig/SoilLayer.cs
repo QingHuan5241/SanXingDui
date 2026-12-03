@@ -79,7 +79,7 @@ namespace SanXingDui.Dig
         public bool generateCollider = true;
 
         [Tooltip("碰撞体重建的最小间隔（秒）。太频繁会卡")]
-        public float colliderRebuildInterval = 0.08f;
+        public float colliderRebuildInterval = 0.15f;
 
         // ---------- 事件（供 B / C 订阅，不要互相调方法） ----------
 
@@ -307,6 +307,10 @@ namespace SanXingDui.Dig
             }
 
             BuildSkirtBuffers();
+            BuildStaticVertexCache();
+            _tangentDirty = true;
+            _colorsDirtyForUpload = true;
+            _uvsDirtyForUpload = true;
             ApplyVertices();
             ApplyTriangles();
 
@@ -613,9 +617,56 @@ namespace SanXingDui.Dig
         }
 
         // ---------- 顶点与法线 ----------
+
+        // 顶点色只在「浮土 / 刮面状态」变化时才需要重算。
+        // 平时挖土只改高度，颜色是不变的。
+        bool _colorsDirty = true;
+
+        // 上传到 GPU 的脏标记：颜色 / UV 真的变了才重传，避免每帧全量上传
+        bool _colorsDirtyForUpload = true;
+        bool _uvsDirtyForUpload = true;
+
+        // 切线只在顶点数变化（拓扑变了）时才需要重算
+        bool _tangentDirty = true;
+
+        // 噪声和 UV 只跟格子坐标 (i,j) 有关，永远不变，建一次缓存住。
+        // 之前每帧给 6553 个顶点各调一次 PerlinNoise，是 ApplyVertices 的主要开销。
+        float[] _noiseCache;
+        Vector2[] _uvCache;
+
+        void BuildStaticVertexCache()
+        {
+            int n = resolution;
+            int count = n * n;
+
+            if (_noiseCache == null || _noiseCache.Length != count)
+            {
+                _noiseCache = new float[count];
+                _uvCache = new Vector2[count];
+            }
+
+            for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++)
+            {
+                int k = j * n + i;
+                _noiseCache[k] = Mathf.PerlinNoise(i * 0.12f, j * 0.12f);
+                _uvCache[k] = new Vector2((float)i / (n - 1), (float)j / (n - 1));
+            }
+
+            _colorsDirty = true;
+        }
+
+        /// <summary>供外部（浮土 / 刮面标记变化）通知顶点色需要刷新。</summary>
+        public void MarkColorsDirty() { _colorsDirty = true; }
+
         void ApplyVertices()
         {
             int n = resolution;
+
+            if (_noiseCache == null || _noiseCache.Length != n * n)
+                BuildStaticVertexCache();
+
+            bool needColor = _colorsDirty;
 
             for (int j = 0; j < n; j++)
             for (int i = 0; i < n; i++)
@@ -632,8 +683,14 @@ namespace SanXingDui.Dig
                 float hu = _h[i, Mathf.Min(n - 1, j + 1)];
                 _normals[k] = new Vector3(hl - hr, 2f * _cell, hd - hu).normalized;
 
+                // UV 不变，直接取缓存
+                _uvs[k] = _uvCache[k];
+
+                // 颜色这一段是开销大头（含 AO 计算），状态没变就跳过
+                if (!needColor) continue;
+
                 // 顶点色：RGB 层色 + 噪声，A 存顶点 AO
-                float noise = Mathf.PerlinNoise(i * 0.12f, j * 0.12f);
+                float noise = _noiseCache[k];
                 Color c = Color.Lerp(layerColor, sideWallColor, _scraped[i, j] ? 0.25f : 0f);
 
                 // 浮土：明显比生土浅、偏黄，一眼能看出「这里还需要刷」
@@ -645,11 +702,9 @@ namespace SanXingDui.Dig
                 float ao = Mathf.Clamp(0.72f + (_h[i, j] - neighborAvg) * 3.2f, 0.55f, 1f);
                 c.a = ao;
                 _colors[k] = c;
-
-                // UV 铺 0~1 覆盖整块土层；平铺次数由材质的 SetTextureScale 控制。
-                // 这样换贴图时不用动网格，直接调 textureTiling 就行。
-                _uvs[k] = new Vector2((float)i / (n - 1), (float)j / (n - 1));
             }
+
+            if (needColor) { _colorsDirty = false; _colorsDirtyForUpload = true; }
 
             ApplySkirtVertices();
 
@@ -695,12 +750,21 @@ namespace SanXingDui.Dig
             }
 
             int need = quadCount * 4;
+
+            // 预留余量，按块增长。
+            //
+            // 挖掘过程中坑壁数量一直在波动（每挖一格，邻近格子的落差可能跨过阈值），
+            // 如果「需要多少就分配多少」，几乎每帧都要 new 4 个数组，
+            // 连续挖土会产生大量垃圾，触发 GC —— 表现就是周期性卡顿。
+            // 这里一次多留 50%，只有当需求真的超过容量时才扩容，
+            // 扩容次数从「每帧」降到「挖掉一大片才一次」。
             if (_wallVerts == null || _wallVerts.Length < need)
             {
-                _wallVerts = new Vector3[need];
-                _wallNormals = new Vector3[need];
-                _wallColors = new Color[need];
-                _wallUVs = new Vector2[need];
+                int cap = Mathf.Max(64, Mathf.CeilToInt(need * 1.5f));
+                _wallVerts = new Vector3[cap];
+                _wallNormals = new Vector3[cap];
+                _wallColors = new Color[cap];
+                _wallUVs = new Vector2[cap];
             }
             _wallVertCount = need;
 
@@ -869,12 +933,27 @@ namespace SanXingDui.Dig
             // 四个数组只要有一个和 total 不一致，后面 Array.Copy / 下标赋值就会越界。
             // 坑壁数量只在挖穿/回填时变化，重分配的频率很低，
             // 用精确长度换掉一整类越界 bug 是划算的。
-            if (_allVerts == null || _allVerts.Length != total)
+            // 缓冲区按「固定容量」分配，而不是按当前 total 精确分配。
+            //
+            // 为什么要定容量
+            //   坑壁数量随挖掘在几百之间波动。按 total 精确分配的话，
+            //   每变一次就要 new 4 个大数组，连续挖土会持续产生垃圾触发 GC，
+            //   表现为周期性掉帧（实测尖峰可达 36ms）。
+            //   容量一次算够（顶面 + 最坏情况坑壁 + 裙边），之后只改前 total 个，
+            //   上传时用 SetVertices(..., 0, total) 告诉 GPU 实际长度。
+            if (_allVerts == null || _allVerts.Length < total)
             {
-                _allVerts = new Vector3[total];
-                _allNormals = new Vector3[total];
-                _allColors = new Color[total];
-                _allUVs = new Vector2[total];
+                // 容量 = 当前需求再留 50% 余量，避免坑壁数量小幅波动就重新分配
+                int cap = Mathf.CeilToInt(total * 1.5f);
+                _allVerts = new Vector3[cap];
+                _allNormals = new Vector3[cap];
+                _allColors = new Color[cap];
+                _allUVs = new Vector2[cap];
+
+                // 顶点数变了 = 拓扑变了，切线必须重算
+                _tangentDirty = true;
+                _colorsDirtyForUpload = true;
+                _uvsDirtyForUpload = true;
             }
 
             Array.Copy(_verts, 0, _allVerts, 0, surfaceCount);
@@ -913,11 +992,30 @@ namespace SanXingDui.Dig
             // 否则会把后面没用的空顶点也画进去。
             _mesh.SetVertices(_allVerts, 0, total);
             _mesh.SetNormals(_allNormals, 0, total);
-            _mesh.SetColors(_allColors, 0, total);
-            _mesh.SetUVs(0, _allUVs, 0, total);
 
-            // 法线贴图需要切线空间。只有真的挂了法线图才算，省掉没贴图时的开销。
-            if (normalTexture != null) _mesh.RecalculateTangents();
+            // 颜色和 UV 只在真的变了才上传。
+            // 平时挖土只改高度，颜色 / UV 完全不变；
+            // 每帧全量传 6553 个 Color + Vector2 是纯浪费。
+            if (_colorsDirtyForUpload)
+            {
+                _mesh.SetColors(_allColors, 0, total);
+                _colorsDirtyForUpload = false;
+            }
+
+            if (_colorsDirty || _uvsDirtyForUpload)
+            {
+                _mesh.SetUVs(0, _allUVs, 0, total);
+                _uvsDirtyForUpload = false;
+            }
+
+            // 切线重算是整张网格遍历所有三角形，非常贵。
+            // 只有顶点数变化（=坑壁数量变了，拓扑变了）时才需要重算；
+            // 正常挖土 XZ 布局不变，切线可以一直用旧的。
+            if (normalTexture != null && _tangentDirty)
+            {
+                _mesh.RecalculateTangents();
+                _tangentDirty = false;
+            }
 
             _allCount = total;
         }
@@ -1070,9 +1168,14 @@ namespace SanXingDui.Dig
 
             // 矩形的半对角长度 = 能覆盖到的最远距离。
             // 用它先框出一个粗略的索引范围，再在循环里做精确的旋转判定。
+            //
+            // 额外加一格：最外圈顶点有 boundaryPad 的放宽（见下面的覆盖判定），
+            // 那个放宽超出了一格，如果索引范围只按 radius 算，
+            // 最外圈那条边会直接不在循环里，永远削不到 ——
+            // 表现就是沿着探方边界永远留一圈挖不掉的土埂。
             float halfW = size.x * 0.5f;
             float halfD = size.y * 0.5f;
-            float radius = Mathf.Sqrt(halfW * halfW + halfD * halfD);
+            float radius = Mathf.Sqrt(halfW * halfW + halfD * halfD) + _cell;
 
             int i0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.x - radius - _origin.x) / _cell), 0, n - 1);
             int i1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.x + radius - _origin.x) / _cell), 0, n - 1);
@@ -1131,14 +1234,23 @@ namespace SanXingDui.Dig
                 // 为什么不能只判「顶点严格落在矩形内」：
                 //   高度场是离散顶点，铲面斜着扫过时，
                 //   总有一圈格子的顶点刚好在矩形外、但格子的面其实压在铲面下面。
-                //   那些顶点永远不被削，就在矩形边界上留下一圈尖刺。
-                //   更糟的是 GetMaxHeightInArea 读到的往往正是这些尖刺，
-                //   于是 surfaceY 一直卡在尖刺高度，targetFloor 下不去，
-                //   表现为「有一块尖的地方怎么铲都铲不掉」。
-                // 要求格子中心和铲面重叠即算覆盖（= 坐标半径放大约半格），
-                // 铲面边缘就能吃满整个格子，不再残留。
-                if (Mathf.Abs(lx) > halfW + _cell * 0.7071f ||
-                    Mathf.Abs(lz) > halfD + _cell * 0.7071f) continue;
+                //   那些顶点永远不被削，就在矩形边界上留下一圈尖刺，
+                //   而且 GetMaxHeightInArea 读到的往往正是这些尖刺，
+                //   于是 surfaceY 一直卡在尖刺高度，targetFloor 下不去。
+                //
+                // 最外圈要额外放宽
+                //   土层边界上的顶点（i=0/n-1、j=0/n-1）代表的是「它外侧那半个格子」。
+                //   铲面中心永远不可能越过土层边界，所以按普通判定它们永远不会被覆盖，
+                //   结果就是沿着探方四边永远留一圈挖不掉的土埂。
+                //   对这些顶点改用「只向内侧要求」的判定：只要铲面压到了边界附近就算覆盖。
+                bool onEdgeI = (i == 0 || i == n - 1);
+                bool onEdgeJ = (j == 0 || j == n - 1);
+
+                float padI = _cell * 0.7071f + (onEdgeI ? _cell : 0f);
+                float padJ = _cell * 0.7071f + (onEdgeJ ? _cell : 0f);
+
+                if (Mathf.Abs(lx) > halfW + padI ||
+                    Mathf.Abs(lz) > halfD + padJ) continue;
 
                 float cellFloor = floorY;
                 float artSurface = float.NaN;
@@ -1181,7 +1293,7 @@ namespace SanXingDui.Dig
                 _h[i, j] = cellTarget;
                 removed += (before - cellTarget) * _cell * _cell;
 
-                if (_scraped[i, j]) { _scraped[i, j] = false; _scrapedCount--; }
+                if (_scraped[i, j]) { _scraped[i, j] = false; _scrapedCount--; _colorsDirty = true; }
 
                 // 挖到器物表面 -> 保护土挖完了，取消标记
                 if (_loose != null && _loose[i, j] &&
@@ -1189,6 +1301,7 @@ namespace SanXingDui.Dig
                 {
                     _loose[i, j] = false;
                     _looseCount--;
+                    _colorsDirty = true;
                 }
 
                 if (_h[i, j] <= bottomY + 0.0005f && !_cleared[i, j])
@@ -1277,6 +1390,7 @@ namespace SanXingDui.Dig
                 _loose[i, j] = true;
                 _looseCount++;
                 marked++;
+                _colorsDirty = true;
             }
 
             if (marked > 0) { _dirtyVerts = true; _dirtyTris = true; Version++; }
@@ -1394,7 +1508,7 @@ namespace SanXingDui.Dig
                 cleared++;
             }
 
-            if (cleared > 0) { _dirtyVerts = true; Version++; }
+            if (cleared > 0) { _dirtyVerts = true; Version++; _colorsDirty = true; }
             return cleared;
         }
 
@@ -1459,7 +1573,8 @@ namespace SanXingDui.Dig
 
             float halfW = size.x * 0.5f;
             float halfD = size.y * 0.5f;
-            float radius = Mathf.Sqrt(halfW * halfW + halfD * halfD);
+            // 和 ScoopArea 一样额外加一格，否则最外圈落在循环外
+            float radius = Mathf.Sqrt(halfW * halfW + halfD * halfD) + _cell;
 
             int i0 = Mathf.Clamp(Mathf.FloorToInt((worldCenterXZ.x - radius - _origin.x) / _cell), 0, n - 1);
             int i1 = Mathf.Clamp(Mathf.CeilToInt((worldCenterXZ.x + radius - _origin.x) / _cell), 0, n - 1);
@@ -1480,11 +1595,14 @@ namespace SanXingDui.Dig
                 float lx = dx * cos - dz * sin;
                 float lz = dx * sin + dz * cos;
 
-                // 必须和 ScoopArea 用完全相同的覆盖判定（含同样的半格膨胀），
+                // 必须和 ScoopArea 用完全相同的覆盖判定（含同样的半格膨胀和边界放宽），
                 // 否则这里读到的最高点和实际会削的区域对不上：
                 // 削得比这里判定的范围大，就会多削；小，就会留下尖刺。
-                if (Mathf.Abs(lx) > halfW + _cell * 0.7071f ||
-                    Mathf.Abs(lz) > halfD + _cell * 0.7071f) continue;
+                float padI = _cell * 0.7071f + ((i == 0 || i == n - 1) ? _cell : 0f);
+                float padJ = _cell * 0.7071f + ((j == 0 || j == n - 1) ? _cell : 0f);
+
+                if (Mathf.Abs(lx) > halfW + padI ||
+                    Mathf.Abs(lz) > halfD + padJ) continue;
 
                 if (_h[i, j] > maxH) maxH = _h[i, j];
             }

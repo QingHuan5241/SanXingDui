@@ -185,32 +185,27 @@ namespace SanXingDui.Dig
             if (generateRidges)
             {
                 float h = Mathf.Max(0.01f, topY - trenchBottomY);
-                float cy = (topY + trenchBottomY) * 0.5f;
 
-                ridgeNorth = CreateBox("RidgeNorth",
-                    new Vector3(TrenchSize * 0.5f, cy, digSize + ridgeWidth * 0.5f),
+                ridgeNorth = CreateLayeredRidge("RidgeNorth",
+                    new Vector3(TrenchSize * 0.5f, 0f, digSize + ridgeWidth * 0.5f),
                     new Vector3(TrenchSize, h, ridgeWidth),
-                    ridgeMaterial,
-                    withCollider: true);
+                    topY, trenchBottomY);
 
-                ridgeEast = CreateBox("RidgeEast",
-                    new Vector3(digSize + ridgeWidth * 0.5f, cy, digSize * 0.5f),
+                ridgeEast = CreateLayeredRidge("RidgeEast",
+                    new Vector3(digSize + ridgeWidth * 0.5f, 0f, digSize * 0.5f),
                     new Vector3(ridgeWidth, h, digSize),
-                    ridgeMaterial,
-                    withCollider: true);
+                    topY, trenchBottomY);
             }
 
-            // 4) 关键柱：东北角，与隔梁同高
+            // 4) 关键柱：东北角，与隔梁同高（同样按地层分段）
             if (generateKeyColumn && generateRidges)
             {
                 float h = Mathf.Max(0.01f, topY - trenchBottomY);
-                float cy = (topY + trenchBottomY) * 0.5f;
 
-                keyColumn = CreateBox("KeyColumn",
-                    new Vector3(digSize + ridgeWidth * 0.5f, cy, digSize + ridgeWidth * 0.5f),
+                keyColumn = CreateLayeredRidge("KeyColumn",
+                    new Vector3(digSize + ridgeWidth * 0.5f, 0f, digSize + ridgeWidth * 0.5f),
                     new Vector3(ridgeWidth, h, ridgeWidth),
-                    MakeMat(new Color(0.32f, 0.26f, 0.18f)),
-                    withCollider: true);
+                    topY, trenchBottomY);
             }
 
             // 5) 标尺网格：铺在土面高度（y=0），不是隔梁顶部
@@ -263,7 +258,156 @@ namespace SanXingDui.Dig
             }
 
             _generated.Clear();
+
+            // 分层隔梁每次生成都会 new 材质，不清掉会随重建次数累积泄漏
+            if (_ridgeMats != null)
+            {
+                foreach (var m in _ridgeMats)
+                    if (m != null) DestroyImmediateSafe(m);
+                _ridgeMats.Clear();
+            }
+
             digArea = ridgeNorth = ridgeEast = keyColumn = subsoilBase = null;
+        }
+
+        readonly List<Material> _ridgeMats = new List<Material>();
+
+        /// <summary>
+        /// 按地层分段生成立方体（隔梁 / 关键柱）。
+        ///
+        /// 为什么不能只用一个 Cube + 一张贴图
+        ///   隔梁的四个侧面就是学生们要看的「剖面」。
+        ///   真实探方的隔梁剖面从上到下是分层的：表土层 → 文化层 → 生土，
+        ///   一层一个颜色。一个 Cube 只有一个材质，做不出这个效果。
+        ///   所以按三层土的高度区间把柱体切成 3 段，每段套对应土层的贴图，
+        ///   拼起来就是一条分层剖面，而且和旁边土层的高度完全对齐。
+        ///
+        /// 坐标
+        ///   centerXZ 给出柱体的中心 XZ，Y 由按地层切分后各自算出，
+        ///   所以这里只要 XZ，不用自己算 Y。
+        /// </summary>
+        Transform CreateLayeredRidge(string name, Vector3 centerXZ, Vector3 size, float top, float bottom)
+        {
+            var layers = GetSoilLayersSorted();
+
+            // 没有可用土层就退回原来的单块纯色，避免柱子消失
+            if (layers == null || layers.Count == 0)
+                return CreateBox(name, new Vector3(centerXZ.x, (top + bottom) * 0.5f, centerXZ.z),
+                                 size, ridgeMaterial, withCollider: true);
+
+            var root = new GameObject(name);
+            root.transform.SetParent(transform, false);
+            root.transform.localPosition = centerXZ;
+            _generated.Add(root);
+
+            var col = root.AddComponent<BoxCollider>();
+            col.size = size;
+            col.center = new Vector3(0f, (top + bottom) * 0.5f - transform.position.y, 0f);
+
+            // 从顶到底依次切分
+            float cursorTop = top;
+            for (int k = 0; k < layers.Count; k++)
+            {
+                var L = layers[k];
+                float segTop = Mathf.Min(cursorTop, L.TopWorldY);
+                float segBottom = Mathf.Max(bottom, L.BottomWorldY);
+
+                // 这一层完全在柱子范围之外，跳过
+                if (segTop <= segBottom + 0.0001f) continue;
+
+                float sh = segTop - segBottom;
+                float sy = (segTop + segBottom) * 0.5f;
+
+                var seg = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                seg.name = $"{name}_{L.name}";
+                seg.transform.SetParent(root.transform, false);
+                seg.transform.localPosition = new Vector3(0f, sy - transform.position.y, 0f);
+                seg.transform.localScale = new Vector3(size.x, sh, size.z);
+
+                // 柱子有自己的 BoxCollider，碰撞体只在根节点留一个，
+                // 子段上的 Collider 去掉，否则会重复挡铲子。
+                var c = seg.GetComponent<Collider>();
+                if (c != null) DestroyImmediateSafe(c);
+
+                var rend = seg.GetComponent<Renderer>();
+                if (rend != null) rend.sharedMaterial = MakeLayerMat(L, Mathf.Max(size.x, size.z), _ridgeMats);
+
+                cursorTop = segBottom;
+                if (cursorTop <= bottom + 0.0001f) break;
+            }
+
+            return root.transform;
+        }
+
+        /// <summary>场景里的三层土，按顶面高度从高到低排好。</summary>
+        static List<SoilLayer> GetSoilLayersSorted()
+        {
+            var result = new List<SoilLayer>();
+            var all = Object.FindObjectsOfType<SoilLayer>();
+            if (all == null || all.Length == 0) return result;
+
+            foreach (var s in all)
+                if (s != null) result.Add(s);
+
+            result.Sort((a, b) => b.TopWorldY.CompareTo(a.TopWorldY));
+            return result;
+        }
+
+        /// <summary>
+        /// 用某个土层的贴图和颜色做一个材质，供隔梁分段使用。
+        ///
+        /// 关于平铺
+        ///   Unity 内置 Cube 的六个面共享一组 0~1 的 UV，没法按各面自己的长宽比分别铺。
+        ///   所以统一按「这段的最大边长」算平铺次数，
+        ///   保证长条形的隔梁（5m × 0.2m）上贴图不会被拉成巨大的横条。
+        ///   纵向自然会被压扁——那正好是薄地层在剖面上该有的样子（横条纹）。
+        /// </summary>
+        static Material MakeLayerMat(SoilLayer layer, float spanMeters,
+                                     List<Material> register = null)
+        {
+            var sh = Shader.Find("SanXingDui/VertexColorLit");
+            if (sh == null) return MakeMat(layer.layerColor);
+
+            var mat = new Material(sh) { name = $"RidgeMat_{layer.name}" };
+            if (register != null) register.Add(mat);
+
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", layer.layerColor);
+
+            // 土层里一个「贴图单位」覆盖多少米
+            float texMeters = Mathf.Max(0.1f, layer.textureTiling);
+            float tiles = Mathf.Max(1f, Mathf.Round(spanMeters / texMeters));
+
+            // 横竖用同一个次数：Cube 六个面共享 UV，分开设会在某个面上出错
+            var scale = new Vector2(tiles, tiles);
+
+            if (mat.HasProperty("_MainTex"))
+            {
+                mat.SetTexture("_MainTex", layer.albedoTexture);
+                mat.SetTextureScale("_MainTex", scale);
+            }
+            if (mat.HasProperty("_BumpMap") && layer.normalTexture != null)
+            {
+                mat.SetTexture("_BumpMap", layer.normalTexture);
+                mat.SetFloat("_BumpScale", 0.9f);
+                mat.SetTextureScale("_BumpMap", scale);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+
+            // 隔梁的可见面几乎全是竖直的立面，主光照不到，
+            // 用默认那套半球光会整体发暗、看不清分层。
+            // 和坑壁一样压平成一组高亮度的环境光。
+            if (mat.HasProperty("_AmbSky")) mat.SetColor("_AmbSky", new Color(0.95f, 0.96f, 1.00f));
+            if (mat.HasProperty("_AmbGround")) mat.SetColor("_AmbGround", new Color(0.88f, 0.84f, 0.78f));
+            if (mat.HasProperty("_AoStrength")) mat.SetFloat("_AoStrength", 0f);
+
+            return mat;
+        }
+
+        static void DestroyImmediateSafe(Object o)
+        {
+            if (o == null) return;
+            if (Application.isPlaying) Destroy(o);
+            else DestroyImmediate(o);
         }
 
         static bool IsGeneratorOwned(string n)

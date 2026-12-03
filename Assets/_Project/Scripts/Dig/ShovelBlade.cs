@@ -58,11 +58,18 @@ namespace SanXingDui.Dig
         [Tooltip("接触容差：铲面下沿在土面上方这个距离内也算扫到（米）。贴着推为 0")]
         public float contactTolerance = 0.05f;
 
+        [Tooltip("判定范围放大系数。1 = 严格等于铲面投影。\n" +
+                 "略大于 1 可以让「看起来扫过」的地方确实被削掉，\n" +
+                 "避免视觉上有重叠、实际却留一条窄土。")]
+        [Range(1f, 1.6f)] public float footprintScale = 1.15f;
+
         [Tooltip("贴着推时的最小削层厚度（米）。太小会完全挖不动")]
         public float minShaveDepth = 0.008f;
 
-        [Tooltip("单帧最大下削深度（米），防止快速挥动一帧挖出深坑")]
-        public float maxDepthPerFrame = 0.05f;
+        [Tooltip("单次处理最多下削深度（米）。\n" +
+                 "太大会让快速挥动一下子挖出深坑，太小则扫一下只削薄薄一层，\n" +
+                 "要扫很多次才见底，感觉像「扫过了还留一截」。")]
+        public float maxDepthPerFrame = 0.12f;
 
         [Header("土层")]
         [Tooltip("兼容旧场景数据。现在两种土都能铲，这个字段不影响切削。")]
@@ -195,7 +202,8 @@ namespace SanXingDui.Dig
         {
             get
             {
-                if (bladeAnchor == null) return bladeSize;
+                if (bladeAnchor == null)
+                    return bladeSize * Mathf.Max(1f, footprintScale);
 
                 Vector3 sx = bladeAnchor.right * bladeAnchor.lossyScale.x;
                 Vector3 sz = bladeAnchor.forward * bladeAnchor.lossyScale.z;
@@ -203,7 +211,12 @@ namespace SanXingDui.Dig
                 float w = new Vector2(sx.x, sx.z).magnitude;
                 float d = new Vector2(sz.x, sz.z).magnitude;
 
-                return new Vector2(Mathf.Max(0.01f, w), Mathf.Max(0.01f, d));
+                // 放大一点：铲面倾斜后深度方向上投影只有 11cm，
+                // 而玩家看到的是整块铲头。判定刚好等于投影时，
+                // 相邻两铲之间会漏掉一条很窄的土，看着像「扫过了却没挖到」。
+                float k = Mathf.Max(1f, footprintScale);
+
+                return new Vector2(Mathf.Max(0.01f, w) * k, Mathf.Max(0.01f, d) * k);
             }
         }
 
@@ -338,25 +351,61 @@ namespace SanXingDui.Dig
             float surfaceY = soil.GetMaxHeightInArea(centerXZ, footprint, BladeYawDegrees);
             float bladeBottom = BladeBottomY;
 
-            if (bladeBottom >= surfaceY) return;   // 刀口没入土，削不到
-
-            // 单帧最多削 maxDepthPerFrame。
+            // 判定「有没有东西可铲」一律用 GetMaxHeightInArea 的最高点，
+            // 而不是中心点或平均值 —— 中心可能正好在已经挖平的坑里，
+            // 而铲面边缘还压着没挖的土，只用中心会误判成「这里没土了」。
             //
-            // 关键：现在这个限速交给 ScoopArea 按「每格」执行，
-            // 而不是在这里用 surfaceY 算出一个整片的 targetFloor。
-            // 整片统一削的话，铲面边缘只要压着一块高土，
-            // 中间已经削到位的格子就被一起卡住，边缘那块自己又永远削不平。
-            float cutFloor = Mathf.Max(bladeBottom, soil.BottomWorldY);
+            // 注意这里不能再要求 bladeBottom < surfaceY 才铲：
+            //   那个写法会让「只剩边缘一小截高土」时整片被一票否决。
+            //   玩家把铲子压到已经铲平的高度想再刮一遍，
+            //   刀口和大部分格子的土面齐平，只有边缘那块还高一点点，
+            //   刀口就会 >= 那块地的高（因为他压不下去了），于是整片 return，
+            //   那块土永远铲不掉 —— 这正是「剩一截怎么铲都铲不掉」。
+            //
+            // 贴面刮削（关键）
+            //   铲子贴着已经铲平的地面扫过去时，刀口和土面几乎齐平，
+            //   严格按「刀口高度」算的话一刀都削不到，手感就是「滑过去没反应」。
+            //   所以当刀口在接触容差内接近土面时，把刀口往下咬 minShaveDepth，
+            //   这样贴地一扫也能刮掉薄薄一层，残留的土自然被带走。
+            float bite = 0f;
+            if (bladeBottom + contactTolerance > surfaceY && bladeBottom < surfaceY)
+                bite = minShaveDepth;
+
+            float effectiveBottom = bladeBottom - bite;
+            float cutFloor = Mathf.Max(effectiveBottom, soil.BottomWorldY);
+
             if (cutFloor >= surfaceY) return;   // 无土可削
 
-            // ⑥ 整片削平
+            // ⑥ 整片削平（沿本帧移动路径补间）
             //
-            //    铲子和手铲做同一件事：铲土。
-            //    保护土只是颜色不同的土，谁都能铲；
-            //    铲到保护土时 ScoopArea 会上报文物，下面会弹「发现文物」提示。
-            //    两者差别只有铲面尺寸（手铲是铲子的一半）。
-            float removed = soil.ScoopArea(centerXZ, footprint, BladeYawDegrees,
-                                           cutFloor, maxDepthPerFrame);
+            //    为什么不能只在当前帧位置削一次
+            //      铲面每帧只在一个位置切一刀，两帧之间手柄移动过的那段距离
+            //      （快速挥动时可达 10cm 以上）完全没有被处理，
+            //      于是扫过的路径上会留下一条条没被削到的带子。
+            //      玩家会觉得「明明扫过去了却没挖到」。
+            //      这里把这一帧的位移按半个铲面细分，每一小步都切一刀，
+            //      把整条扫掠路径补满。
+            Vector3 fromXZ = new Vector3(_lastTipWorld.x, 0f, _lastTipWorld.z);
+            Vector3 toXZ = centerXZ;
+
+            // 步长取铲面深度的一半，保证相邻两刀有重叠、不留缝
+            float stepLen = Mathf.Max(0.02f, footprint.y * 0.5f);
+            float pathLen = Vector3.Distance(fromXZ, toXZ);
+            int steps = Mathf.Clamp(Mathf.CeilToInt(pathLen / stepLen), 1, 16);
+
+            float removed = 0f;
+
+            // 限速要按步数分摊：一帧内会调 steps 次 ScoopArea，
+            // 每次都给满 maxDepthPerFrame 的话，累计下削量会是 steps 倍，
+            // 快速挥动时会一帧挖出一个深坑。
+            float perStepLimit = maxDepthPerFrame / steps;
+
+            for (int s = 1; s <= steps; s++)
+            {
+                Vector3 p = Vector3.Lerp(fromXZ, toXZ, (float)s / steps);
+                removed += soil.ScoopArea(p, footprint, BladeYawDegrees,
+                                          cutFloor, perStepLimit);
+            }
 
             // 不在这里调用 ClearOverburden。
             // 浮土（Artifact/Overburden 那层）只归刷子，
