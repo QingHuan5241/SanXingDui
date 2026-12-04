@@ -1,23 +1,25 @@
 {
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": [
+        "com.coplaydev"
+      ]
+    }
+  ],
   "dependencies": {
-    "cn.tuanjie.codely.bridge": "1.0.93",
-    "com.unity.burst": "1.8.30-t2",
-    "com.unity.cinemachine": "2.10.3",
-    "com.unity.collab-proxy": "2.12.4",
+    "cn.tuanjie.codely.bridge": "1.0.95",
+    "com.coplaydev.unity-mcp": "10.3.0",
+    "com.unity.collab-proxy": "2.5.1",
     "com.unity.feature.development": "1.0.1",
-    "com.unity.ide.rider": "3.0.36",
-    "com.unity.ide.visualstudio": "2.0.22",
-    "com.unity.ide.vscode": "1.2.5",
+    "com.unity.feature.vr": "1.0.0",
     "com.unity.inputsystem": "1.14.4-t1",
-    "com.unity.render-pipelines.core": "14.2.0-t1",
-    "com.unity.shadergraph": "14.2.0-t1",
-    "com.unity.terrain-tools": "5.0.6",
-    "com.unity.test-framework": "1.1.33",
+    "com.unity.learn.iet-framework": "4.0.4",
+    "com.unity.render-pipelines.universal": "14.2.0-t1",
     "com.unity.textmeshpro": "3.0.9",
     "com.unity.timeline": "1.8.9-t1",
-    "com.unity.ugui": "1.0.0",
     "com.unity.visualscripting": "1.9.4",
-    "com.unity.xr.core-utils": "2.5.2",
     "com.unity.xr.interaction.toolkit": "3.2.2-t2",
     "com.unity.xr.management": "4.5.1",
     "com.unity.xr.openxr": "1.14.4-t2",
@@ -32,7 +34,6 @@
     "com.unity.modules.imgui": "1.0.0",
     "com.unity.modules.infinity": "1.0.0",
     "com.unity.modules.jsonserialize": "1.0.0",
-    "com.unity.modules.nvidia": "1.0.0",
     "com.unity.modules.particlesystem": "1.0.0",
     "com.unity.modules.physics": "1.0.0",
     "com.unity.modules.physics2d": "1.0.0",
@@ -42,7 +43,6 @@
     "com.unity.modules.tilemap": "1.0.0",
     "com.unity.modules.ui": "1.0.0",
     "com.unity.modules.uielements": "1.0.0",
-    "com.unity.modules.umbra": "1.0.0",
     "com.unity.modules.unityanalytics": "1.0.0",
     "com.unity.modules.unitywebrequest": "1.0.0",
     "com.unity.modules.unitywebrequestassetbundle": "1.0.0",
