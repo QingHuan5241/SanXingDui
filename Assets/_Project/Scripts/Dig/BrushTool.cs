@@ -46,6 +46,17 @@ namespace SanXingDui.Dig
         [Header("调试")]
         public bool drawDebug = false;
 
+        [Header("跟随手柄射线")]
+        [Tooltip("开启后刷头沿手柄指向摆放，跟着手柄一起转。\n" +
+                 "关闭时刷头固定在控制器本地坐标的 brushOffset 位置（老行为，看起来总是朝下）。")]
+        public bool followControllerRay = true;
+
+        [Tooltip("刷头沿手柄射线伸出多远（米）")]
+        public float rayDistance = 0.55f;
+
+        [Tooltip("刷头相对手柄指向的俯仰角（度）。负值让刷毛朝下")]
+        public float rayPitch = -30f;
+
         // ---------- 对外 ----------
         /// <summary>本帧是否在刷（有位移且压在文物上）。</summary>
         public bool LastFrameBrushed { get; private set; }
@@ -71,6 +82,54 @@ namespace SanXingDui.Dig
         /// <summary>刷头中心的世界坐标。</summary>
         public Vector3 BrushWorldCenter =>
             brushAnchor != null ? brushAnchor.position : transform.TransformPoint(brushOffset);
+
+        /// <summary>
+        /// 把整支刷子沿手柄指向摆放。
+        ///
+        /// 刷头是球形作用范围，本来没有「朝向」判定，
+        /// 这里只调整摆放姿态，让它出现在玩家指的方向上，而不是固定挂在手下方。
+        ///
+        /// 和铲子一样，刷子也当成一个整体来搬：
+        /// brushAnchor 是整支刷子的根（Handle 和 Bristle 都是它的子物体），
+        /// 只动它一个，内部的杆和刷毛相对关系天然保持不变。
+        /// </summary>
+        void FollowControllerRay()
+        {
+            if (!followControllerRay) return;
+            var vis = brushAnchor;
+            if (vis == null || vis.parent == null) return;
+
+            if (!_originCaptured)
+            {
+                _originPos = vis.localPosition;
+                _originRot = vis.localRotation;
+                // 原姿态下整支刷子朝哪：brushAnchor 在 (0,0,0)，
+                // 真正的刷毛在子物体里更深的位置，直接用子物体里最远的那个来定方向。
+                _originDir = Vector3.down;
+                float best = 0f;
+                for (int i = 0; i < vis.childCount; i++)
+                {
+                    var c = vis.GetChild(i);
+                    float d = c.localPosition.magnitude;
+                    if (d > best) { best = d; _originDir = c.localPosition.normalized; }
+                }
+                _originCaptured = true;
+            }
+
+            // 把原始指向转到手柄 forward，再按 rayPitch 压一下
+            Quaternion toRay = Quaternion.FromToRotation(_originDir, transform.forward);
+            toRay *= Quaternion.AngleAxis(rayPitch, Vector3.right);
+
+            Vector3 push = transform.forward * Mathf.Max(0.05f, rayDistance);
+
+            vis.localPosition = toRay * _originPos + push;
+            vis.localRotation = toRay * _originRot;
+        }
+
+        Vector3 _originPos;
+        Quaternion _originRot;
+        Vector3 _originDir = Vector3.down;
+        bool _originCaptured;
 
         /// <summary>刷头作用半径（跟随锚点缩放）。</summary>
         public float EffectiveRadius
@@ -99,8 +158,26 @@ namespace SanXingDui.Dig
             _hasLast = false;
         }
 
+        // 还原刷子的原始姿态。
+        // 跟随射线会改 brushAnchor 的 localPosition，
+        // 不还原的话退出 Play 时这个值会被写回场景，原始姿态就丢了。
+        // 只在真正退出运行时做，不能放 OnDisable —— 切工具会 enabled=false，
+        // 那样每切一次刷子就跳回原位。
+        void OnApplicationQuit() { RestoreBrushPose(); }
+        void OnDestroy() { RestoreBrushPose(); }
+
+        void RestoreBrushPose()
+        {
+            if (!_originCaptured || brushAnchor == null) return;
+            brushAnchor.localPosition = _originPos;
+            brushAnchor.localRotation = _originRot;
+        }
+
         void Update()
         {
+            // 先摆刷头，再取位置，否则这一帧用的是上一帧的位置
+            FollowControllerRay();
+
             LastFrameBrushed = false;
             LastArtifact = null;
 

@@ -47,7 +47,12 @@ namespace SanXingDui.Dig
 
         [Header("生成选项")]
         public bool generateRidges = true;
-        public bool generateKeyColumn = true;
+
+        [Tooltip("是否生成关键柱（两梁交汇处的 1×1 方块）。\n" +
+                 "关掉后只有两条长方形隔梁，拐角处留一个 1×1 的空缺。\n" +
+                 "默认关闭：那个方块会在两条梁的交汇处形成一个多余的方形面。")]
+        public bool generateKeyColumn = false;
+
         public bool generateGridLines = true;
 
         [Tooltip("是否生成 DigArea 占位块。挂了 SoilLayer 之后建议关掉")]

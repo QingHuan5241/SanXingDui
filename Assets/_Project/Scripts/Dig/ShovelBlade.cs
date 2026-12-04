@@ -52,6 +52,11 @@ namespace SanXingDui.Dig
         [Tooltip("背面容忍度：点积小于这个值就当作铲到反面。0 表示严格区分正反")]
         [Range(-1f, 0.5f)] public float frontThreshold = 0f;
 
+        [Tooltip("翻转铲子的正反面。\n" +
+                 "默认铲面的正面朝着控制器前方（往前推挖土）。\n" +
+                 "如果发现推的方向反了、该挖的地方挖不到、反而从后面能铲到，勾上这个。")]
+        public bool flipBladeSide = false;
+
         [Tooltip("手柄移动小于这个距离不判定（米），避免手抖误触")]
         public float minMove = 0.002f;
 
@@ -86,6 +91,21 @@ namespace SanXingDui.Dig
 
         [Header("调试")]
         public bool drawDebug = false;
+
+        [Header("跟随手柄射线")]
+        [Tooltip("开启后铲头沿手柄指向（forward）摆放，并跟着手柄一起转向。\n" +
+                 "关闭时铲头固定挂在控制器本地坐标的 bladeOffset 位置（老行为，看起来总是朝下）。")]
+        public bool followControllerRay = true;
+
+        [Tooltip("铲头沿手柄射线伸出多远（米）。越大越像长柄铲，越小手感越接近手持铲头")]
+        public float rayDistance = 0.55f;
+
+        [Tooltip("铲面相对手柄指向的俯仰角（度）。0 = 铲面垂直手柄指向（像正对着推），\n" +
+                 "负值让铲刃往下压，正值让铲刃往上翘。一般 -20 到 -40 之间最像铲子")]
+        public float rayPitch = -30f;
+
+        [Tooltip("铲头视觉模型是否跟随（留空则自动找 bladeAnchor）")]
+        public Transform rayVisual;
 
         // ---------- 运行时 ----------
         Vector3 _lastTipWorld;
@@ -147,8 +167,12 @@ namespace SanXingDui.Dig
         /// 铲面法线（正面朝向）的世界方向 —— 垂直于铲面。
         ///
         /// 扁立方体的最薄轴是局部 Y，所以它的面法线就是 transform.up。
-        /// 一个平板有两个面，取「朝控制器前方」的那一面作为正面，
+        /// 一个平板有两个面，默认取「朝控制器前方」的那一面作为正面，
         /// 这样玩家往前推时推的是铲子的正面，而不是背面。
+        ///
+        /// flipBladeSide 可以把这个选择反过来。
+        /// 模型本身的朝向（局部 up 对着哪边）如果和预期相反，
+        /// 就会表现为「往前推挖不到、往回拉反而能挖」，勾上即可。
         /// </summary>
         public Vector3 BladeWorldNormal
         {
@@ -157,12 +181,16 @@ namespace SanXingDui.Dig
                 if (bladeAnchor != null)
                 {
                     Vector3 n = bladeAnchor.up;
-                    if (Vector3.Dot(n, transform.forward) < 0f) n = -n;
+                    // 选「朝控制器前方」的那一面作为正面；flipBladeSide 时反过来
+                    bool wantForward = !flipBladeSide;
+                    bool isForward = Vector3.Dot(n, transform.forward) >= 0f;
+                    if (isForward != wantForward) n = -n;
                     return n.normalized;
                 }
 
                 Quaternion q = transform.rotation * Quaternion.Euler(bladeEulerOffset);
-                return q * Vector3.forward;
+                Vector3 f = q * Vector3.forward;
+                return flipBladeSide ? -f : f;
             }
         }
 
@@ -260,6 +288,10 @@ namespace SanXingDui.Dig
 
         void Update()
         {
+            // 跟随手柄射线要在取铲面位置之前做，
+            // 否则这一帧用的还是上一帧的铲头位置。
+            FollowControllerRay();
+
             Vector3 tip = BladeWorldCenter;
 
             if (!_hasLast)
@@ -276,6 +308,150 @@ namespace SanXingDui.Dig
             Process(tip);
 
             _lastTipWorld = tip;
+        }
+
+        /// <summary>
+        /// 退出运行/销毁时把铲子还原成原始姿态。
+        ///
+        /// 这一步是必须的：
+        ///   跟随射线会在运行时改各部件的 localPosition，
+        ///   而 Unity 退出 Play 时会把「当前的 Transform 值」写回场景。
+        ///   不还原的话，每运行一次铲杆铲头的位置就被覆盖一次，
+        ///   几次之后场景里的原始姿态就彻底丢了。
+        ///
+        /// 注意不能放在 OnDisable 里 —— ToolSwitcher 切工具时会 enabled=false，
+        /// 那样每切一次工具铲子就跳回原位再跳回来，视觉上会闪。
+        /// 只在真正退出运行时（销毁）还原。
+        /// </summary>
+        void OnApplicationQuit()
+        {
+            RestoreOriginPose();
+        }
+
+        void OnDestroy()
+        {
+            RestoreOriginPose();
+        }
+
+        void RestoreOriginPose()
+        {
+            if (_originPos == null || _originRot == null) return;
+            if (_parts == null || _originPos.Length != _parts.Count) return;
+
+            for (int i = 0; i < _parts.Count; i++)
+            {
+                var p = _parts[i];
+                if (p == null) continue;
+                p.localPosition = _originPos[i];
+                p.localRotation = _originRot[i];
+            }
+        }
+
+        /// <summary>
+        /// 把整把铲子沿手柄射线摆放。
+        ///
+        /// 关键要求：杆和铲头之间的相对位置必须完全不变。
+        ///   铲头挂在杆的末端（铲头 y=-1.206，杆 y=-0.575），
+        ///   如果两者各挪各的，铲子就散架了。
+        ///
+        /// 做法
+        ///   把这把铲子当成一个刚体：
+        ///   所有部件的原始本地位置（相对控制器）先算出一个整体，
+        ///   再用同一个旋转变换和平移变换把整组搬过去。
+        ///   因为用的是同一个 transform，部件之间的相对关系天然保持不变。
+        ///
+        /// 变换可以理解为：
+        ///   原姿态下铲子从控制器前方 0.55m 处「朝下挂着」，
+        ///   现在改成沿手柄 forward 方向伸出 0.55m，
+        ///   整体绕控制器原点旋转到「指向手柄前方」的姿态。
+        ///
+        /// 只改变摆放，切削判定、限速、粒子等逻辑一概不动。
+        /// </summary>
+        void FollowControllerRay()
+        {
+            if (!followControllerRay) return;
+
+            CollectParts();
+            if (_parts == null || _parts.Count == 0) return;
+
+            // 记录原始姿态，作为模板
+            if (_originRot == null || _originRot.Length != _parts.Count)
+            {
+                _originPos = new Vector3[_parts.Count];
+                _originRot = new Quaternion[_parts.Count];
+                for (int i = 0; i < _parts.Count; i++)
+                {
+                    _originPos[i] = _parts[i].localPosition;
+                    _originRot[i] = _parts[i].localRotation;
+                }
+
+                // 铲子原始姿态下的「指向」：从控制器出发、指向铲头（最远那个部件）的方向。
+                // 不能用固定的 Vector3.down —— 铲子本来就带一点前倾，
+                // 用 down 会导致整体旋转角度算偏，铲子歪着伸出去。
+                int far = 0;
+                float best = -1f;
+                for (int i = 0; i < _parts.Count; i++)
+                {
+                    float d = _originPos[i].magnitude;
+                    if (d > best) { best = d; far = i; }
+                }
+                _originDir = best > 1e-4f ? _originPos[far].normalized : Vector3.down;
+            }
+
+            // 把「原始指向」转到手柄 forward 方向，再按 rayPitch 压一下铲刃
+            Quaternion toRay = Quaternion.FromToRotation(_originDir, transform.forward);
+            toRay *= Quaternion.AngleAxis(rayPitch, Vector3.right);
+
+            // 整体沿手柄前方推出 rayDistance
+            Vector3 push = transform.forward * Mathf.Max(0.05f, rayDistance);
+
+            for (int i = 0; i < _parts.Count; i++)
+            {
+                var p = _parts[i];
+                if (p == null) continue;
+
+                // 用同一个旋转变换作用于原始姿态 → 相对关系不会变
+                Vector3 rotatedPos = toRay * _originPos[i];
+                Quaternion rotatedRot = toRay * _originRot[i];
+
+                p.localPosition = rotatedPos + push;
+                p.localRotation = rotatedRot;
+            }
+        }
+
+        readonly System.Collections.Generic.List<Transform> _parts =
+            new System.Collections.Generic.List<Transform>();
+        Vector3[] _originPos;
+        Quaternion[] _originRot;
+        Vector3 _originDir = Vector3.down;
+        bool _partsCollected;
+
+        /// <summary>
+        /// 收集属于这把铲子的所有模型部件（杆、铲头、手铲头）。
+        /// 它们都是控制器的平级子物体。
+        /// </summary>
+        void CollectParts()
+        {
+            if (_partsCollected) return;
+
+            var root = transform;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                var c = root.GetChild(i);
+                if (c == null) continue;
+
+                string n = c.name;
+                bool isPart =
+                    n == "ShovelShaft" ||
+                    n == "ShovelHead" ||
+                    n == "HandShovelVisual" ||
+                    (n.StartsWith("Shovel") && !n.Contains("Interaction"));
+
+                if (!isPart) continue;
+                if (!_parts.Contains(c)) _parts.Add(c);
+            }
+
+            _partsCollected = true;
         }
 
         /// <summary>

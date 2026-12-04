@@ -397,37 +397,48 @@ namespace SanXingDui.Dig
                 if (matProtect.HasProperty("_Color")) matProtect.SetColor("_Color", protectSoilColor);
                 else matProtect.color = protectSoilColor;
 
-                // 坑壁 / 裙边：和顶面用同一张贴图，但 UV 是按真实米数算的，
-                // 所以断面上的贴图密度和地表一致，不会被拉成竖条。
-                //
-                // 顶点色里已经带了 layerColor（见 BuildWallVertices），
-                // 这里只乘一个明暗系数，不能再乘一次 layerColor，否则会过暗。
+                // 坑壁 / 裙边：和顶面用同一张贴图、同一套颜色与光照参数，
+// 三层土各用各的 albedoTexture，侧面就是这三种土本身的断面，
+// 不再单独换纹理，也不再单独调整明暗。
                 var matWall = mats[2];
-                Color wallTint = new Color(wallDarken, wallDarken, wallDarken, 1f);
+                // 顶面走 ApplyMaterialParams，_Color = layerColor，
+                // 顶点色里也带了一次 layerColor（BuildWallVertices 里写入）。
+                // 坑壁要看起来是「同一种土」，必须用完全相同的组合：
+                //   _Color = layerColor，顶点色 = layerColor，贴图 = 本层 albedo。
+                // 之前这里用 0.95 的灰，等于少乘了一次层色，
+                // 断面比顶面浅、发灰，像另一种土。
+                Color wallTint = layerColor;
                 if (matWall.HasProperty("_Color")) matWall.SetColor("_Color", wallTint);
 
                 if (matWall.HasProperty("_MainTex"))
                 {
                     matWall.SetTexture("_MainTex", albedoTexture);
-                    // UV 已经是世界米数 / textureTiling，这里不能再额外平铺
-                    matWall.SetTextureScale("_MainTex", Vector2.one);
+                    // 和顶面 ApplyMaterialParams 用同一个平铺值，
+                    // 坑壁 UV 现在是 0~1 归一化，这样断面和地表的贴图密度一致。
+                    float tileW = Mathf.Max(0.1f, textureTiling);
+                    var wallScale = new Vector2(worldSize / tileW, worldSize / tileW);
+                    matWall.SetTextureScale("_MainTex", wallScale);
                 }
                 if (matWall.HasProperty("_BumpMap") && normalTexture != null)
                 {
                     matWall.SetTexture("_BumpMap", normalTexture);
                     matWall.SetFloat("_BumpScale", 0.9f);
-                    matWall.SetTextureScale("_BumpMap", Vector2.one);
+                    float tileB = Mathf.Max(0.1f, textureTiling);
+                    matWall.SetTextureScale("_BumpMap", new Vector2(worldSize / tileB, worldSize / tileB));
                     matWall.EnableKeyword("_NORMALMAP");
                 }
 
-                // 坑壁给一套「几乎不分上下」的高亮环境光，并关掉高度场 AO。
-                // 断面朝向四面八方，主光只能照亮其中两面，
-                // 剩下两面全靠环境光——之前那套 0.62/0.50 亮度下背光面还是发黑。
-                // 把天地两色都提到接近 1，让四个朝向的亮度基本一致，
-                // 剖面才能读成一条完整的土层色带而不是黑一半亮一半。
-                if (matWall.HasProperty("_AmbSky")) matWall.SetColor("_AmbSky", new Color(0.95f, 0.96f, 1.00f));
-                if (matWall.HasProperty("_AmbGround")) matWall.SetColor("_AmbGround", new Color(0.88f, 0.84f, 0.78f));
-                if (matWall.HasProperty("_AoStrength")) matWall.SetFloat("_AoStrength", 0f);
+                // 坑壁的环境光和 AO 与顶面保持一致。
+                //
+                // 之前给坑壁单独调了一套「天地两色都接近 1」的强环境光并把 AO 关掉，
+                // 是为了让背光面不发黑；但那套补光把贴图本色整个洗掉了，
+                // 断面看起来是一块均匀的灰绿色带子，和顶面像是两种不同的土。
+                // 现在三层土各自用同一张 albedo、同一套光照参数，
+                // 侧面和顶面在颜色与纹理上自然统一。
+                // 背光面的亮度由着色器里的半球环境光保证，不需要再单独拔高。
+                if (matWall.HasProperty("_AmbSky")) matWall.SetColor("_AmbSky", new Color(0.46f, 0.47f, 0.52f));
+                if (matWall.HasProperty("_AmbGround")) matWall.SetColor("_AmbGround", new Color(0.26f, 0.22f, 0.17f));
+                if (matWall.HasProperty("_AoStrength")) matWall.SetFloat("_AoStrength", 1f);
 
                 // 坑壁双面渲染。
                 // 断面是从顶面高度场里「掉」下去形成的，绕序天生不稳定，
@@ -494,17 +505,16 @@ namespace SanXingDui.Dig
         const string WallMatName = "SoilLayer_WallMat";
 
         /// <summary>
-        /// 坑壁 / 裙边用的材质（第三个子网格）：纯顶点色，不挂贴图。
+        /// 坑壁 / 裙边用的材质（第三个子网格）。
         ///
-        /// 为什么不留贴图
-        ///   坑壁是一个横跨 5cm、竖跨 0.2~0.7 米的四边形，
-        ///   贴图在这么窄的 UV 空间里铺一遍，必然被拉成竖直的糊条。
-        ///   干脆不给贴图，只吃顶点色（顶点色里已经有逐格的噪声），
-        ///   于是每一层坑壁就是一条干净、略有斑驳的颜色带。
+        /// 和顶面用完全相同的组合：本层 albedo 贴图 × layerColor。
+        /// 三层土各用各的贴图，侧面就是这三种土自己的断面，
+        /// 不为侧面单独准备别的纹理。
         /// </summary>
         Material GetWallMaterial()
         {
-            Color want = layerColor * wallDarken;
+            // 和顶面 ApplyMaterialParams 一致：_Color 用 layerColor（不再乘 wallDarken）
+            Color want = layerColor;
             want.a = 1f;
 
             if (_matWall != null && _matWall.shader != null &&
@@ -797,45 +807,62 @@ namespace SanXingDui.Dig
                 var a01 = new Vector3(i * _cell, h01 - _baseY, (j + 1) * _cell);
                 var a11 = new Vector3((i + 1) * _cell, h11 - _baseY, (j + 1) * _cell);
 
-                // 用对角线叉乘求面法线，再统一朝上修正。
-                // 高度场在断面上梯度极大，顶点法线插值会穿过零点，
-                // 这里直接用平直法线，断面反而更干净。
-                Vector3 nrm = Vector3.Cross(a10 - a00, a01 - a00);
-                if (nrm.sqrMagnitude < 1e-12f) nrm = Vector3.up;
-                nrm.Normalize();
-                if (nrm.y < 0f) nrm = -nrm;
+                // 坑壁法线：取「水平朝向坑内」的方向。
+                //
+                // 旧写法是叉乘得到法线后强制 if (nrm.y < 0) nrm = -nrm，
+                // 也就是把法线掰成朝上。这对平缓的坡面没问题，
+                // 但坑壁是竖直断面，朝上的法线意味着它完全接不到主光的侧面照明，
+                // 在双面渲染下（_Cull=0）背面还会用到翻转前的法线，
+                // 结果就是一整片黑 —— 正是「侧面有时候变成黑色」的原因。
+                //
+                // 断面是从高处落向低处，法线应当指向「低的那一侧」，
+                // 也就是土体表面的外法线方向。用梯度直接求：
+                //   g = (dh/dx, 0, dh/dz)，外法线 ≈ normalize(g.x, 0, g.z) 取负号朝坑内。
+                Vector3 nrm;
+                {
+                    float gx = ((h10 + h11) - (h00 + h01)) * 0.5f;
+                    float gz = ((h01 + h11) - (h00 + h10)) * 0.5f;
+                    // 沿 X 的落差比沿 Z 大，说明这是沿 Z 走向的墙，法线主要在 X 上
+                    Vector3 grad = new Vector3(gx, 0f, gz);
+                    if (grad.sqrMagnitude < 1e-10f) grad = Vector3.forward;
+
+                    // 朝下坡方向：高度下降的方向 = -grad
+                    nrm = -grad.normalized;
+
+                    // 保留一点向上的分量，避免竖面法线完全水平导致顶光为 0
+                    nrm = (nrm + Vector3.up * 0.35f).normalized;
+
+                    if (nrm.sqrMagnitude < 1e-8f) nrm = Vector3.up;
+                }
 
                 _wallVerts[w + 0] = a00;
                 _wallVerts[w + 1] = a10;
                 _wallVerts[w + 2] = a01;
                 _wallVerts[w + 3] = a11;
 
-                // UV：横轴取该点的世界 XZ（沿墙方向自然连续，相邻墙段不会跳），
-// 纵轴取世界高度。全部除以 textureTiling，和顶面密度一致。
-                // 这样整面坑壁是一张连续贴图，接缝处对得上。
-                float u00 = (i * _cell) / texScale;
-                float u10 = ((i + 1) * _cell) / texScale;
-                float u01 = (i * _cell) / texScale;
-                float u11 = ((i + 1) * _cell) / texScale;
+                // 横向 u 沿用顶面的归一化坐标（同一片贴图区域，颜色对得上）；
+                // 纵向 v 按「竖面实际高度 / 格边长」换算成真正的贴图层数。
+                //
+                // 为什么要这一步
+                //   坑壁是一格宽（5cm）、但高 20~70cm 的竖面。
+                //   如果 v 也只跨一格，20cm 的高度会被压进 5cm 的贴图跨度里，
+                //   贴图被纵向拉成长条 —— 看起来就是一条条竖纹，
+                //   和顶面的颗粒感完全不像同一张图。
+                //   按真实比例铺，断面上的颗粒大小就和地表一致了。
+                float inv = 1f / (n - 1);
+                float uA = i * inv;
+                float uB = (i + 1) * inv;
 
-                // 沿 X 走的墙用 x 当 u、沿 Z 走的墙用 z 当 u，
-                // 两种墙各用各的世界坐标轴，才不会一边被压成一条线。
-                bool alongX = Mathf.Abs(h10 - h00) <= Mathf.Abs(h01 - h00);
-                if (!alongX)
-                {
-                    u00 = (j * _cell) / texScale;
-                    u10 = (j * _cell) / texScale;
-                    u01 = ((j + 1) * _cell) / texScale;
-                    u11 = ((j + 1) * _cell) / texScale;
-                }
+                // 竖面在贴图里应该占的行数 = 实际高度 / 格边长
+                float spanV = Mathf.Max(1f, (hmax - hmin) / Mathf.Max(1e-4f, _cell));
+                float vBase = Mathf.Min(j, j + 1) * inv;
+                float vTop = vBase;
+                float vBot = vBase + spanV * inv;
 
-                float v00 = h00 / texScale, v10 = h10 / texScale;
-                float v01 = h01 / texScale, v11 = h11 / texScale;
-
-                _wallUVs[w + 0] = new Vector2(u00, v00);
-                _wallUVs[w + 1] = new Vector2(u10, v10);
-                _wallUVs[w + 2] = new Vector2(u01, v01);
-                _wallUVs[w + 3] = new Vector2(u11, v11);
+                _wallUVs[w + 0] = new Vector2(uA, vTop);
+                _wallUVs[w + 1] = new Vector2(uB, vTop);
+                _wallUVs[w + 2] = new Vector2(uA, vBot);
+                _wallUVs[w + 3] = new Vector2(uB, vBot);
 
                 // 顶点色沿用该格子的层色（保护土已排除在外）
                 Color c = layerColor;

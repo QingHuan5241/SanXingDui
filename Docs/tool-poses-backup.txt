@@ -1,0 +1,14 @@
+﻿=== 工具姿态基准（2026-12-04 用户手动调好）===
+所有数值均为 Right Controller 本地坐标。
+
+大铲：
+  ShovelShaft : pos=(0, 0.173, 0.263)  euler=(301.4, 180, 180)  scale=(0.022, 0.5942432, 0.022)
+  ShovelHead  : pos=(0, 0.507, 0.8)    euler=(312.7, 0, 0)      scale=(0.3, 0.015, 0.26)
+
+手铲（HandShovelVisual 容器已归零）：
+  ShovelShaft : pos=(0, 0.173, 0.263)  euler=(301.4, 180, 180)  scale=(0.0132, 0.5942432, 0.0132)
+  ShovelHead  : pos=(0, 0.507, 0.8)    euler=(312.7, 0, 0)      scale=(0.15, 0.018, 0.13)
+
+刷子（BrushVisual 容器已归零）：
+  Handle      : pos=(0, 0.173, 0.263)  euler=(301.4, 180, 180)  scale=(0.028, 0.624, 0.028)
+  Bristle     : pos=(0, 0.507, 0.8)    euler=(312.7, 0, 0)      scale=(0.3, 0.024, 0.26)

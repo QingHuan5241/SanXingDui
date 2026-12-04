@@ -1,4 +1,5 @@
-using UnityEngine;
+﻿using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace SanXingDui.Dig
 {
@@ -42,7 +43,24 @@ namespace SanXingDui.Dig
         public Tool current = Tool.Shovel;
 
         [Header("切换按键")]
-        public KeyCode switchKey = KeyCode.Tab;
+        [Tooltip("手柄上的切换键。默认左手柄 X（Quest 2 左边那个方键）。\n" +
+                 "可选：左 X / 左 Y / 右 A / 右 B / 左扳机 / 右扳机")]
+        public SwitchButton switchButton = SwitchButton.LeftPrimary;
+
+        [Tooltip("同时保留键盘 Tab 切换，方便编辑器里不带头显调试")]
+        public bool alsoAllowKeyboard = true;
+
+        public KeyCode keyboardFallbackKey = KeyCode.Tab;
+
+        public enum SwitchButton
+        {
+            LeftPrimary = 0,    // 左手柄 X（新版 Quest）/ 部分设备是 Y
+            LeftSecondary = 1,  // 左手柄 Y
+            RightPrimary = 2,   // 右手柄 A
+            RightSecondary = 3, // 右手柄 B
+            LeftTrigger = 4,
+            RightTrigger = 5,
+        }
 
         [Header("提示")]
         public bool logSwitch = true;
@@ -54,9 +72,75 @@ namespace SanXingDui.Dig
             Apply();
         }
 
+        void OnEnable()
+        {
+            BuildInputActions();
+            _action?.Enable();
+        }
+
+        void OnDisable()
+        {
+            _action?.Disable();
+        }
+
+        void OnDestroy()
+        {
+            _action?.Dispose();
+            _action = null;
+        }
+
+        InputAction _action;
+
+        /// <summary>
+        /// 在代码里直接建一个「手柄按钮」输入动作。
+        ///
+        /// 为什么不用 .inputactions 资源
+        ///   工程里虽然装了 Input System，但场景没有引用任何 .inputactions，
+        ///   InputActionManager 里也没有绑定。
+        ///   在这里用 InputAction.AddBinding 直接写路径最省事，
+        ///   不需要额外的资源文件，也不会因为资源丢失而失效。
+        ///
+        /// 路径说明（OpenXR / Quest 2）
+        ///   &lt;XRController&gt;{LeftHand}/primaryButton   左手 X（部分设备 Y）
+        ///   &lt;XRController&gt;{LeftHand}/secondaryButton 左手 Y
+        ///   &lt;XRController&gt;{RightHand}/primaryButton  右手 A
+        ///   &lt;XRController&gt;{RightHand}/secondaryButton 右手 B
+        /// </summary>
+        void BuildInputActions()
+        {
+            _action?.Dispose();
+            _action = new InputAction("SwitchTool", InputActionType.Button);
+
+            switch (switchButton)
+            {
+                case SwitchButton.LeftPrimary:
+                    _action.AddBinding("<XRController>{LeftHand}/primaryButton");
+                    break;
+                case SwitchButton.LeftSecondary:
+                    _action.AddBinding("<XRController>{LeftHand}/secondaryButton");
+                    break;
+                case SwitchButton.RightPrimary:
+                    _action.AddBinding("<XRController>{RightHand}/primaryButton");
+                    break;
+                case SwitchButton.RightSecondary:
+                    _action.AddBinding("<XRController>{RightHand}/secondaryButton");
+                    break;
+                case SwitchButton.LeftTrigger:
+                    _action.AddBinding("<XRController>{LeftHand}/triggerPressed");
+                    break;
+                case SwitchButton.RightTrigger:
+                    _action.AddBinding("<XRController>{RightHand}/triggerPressed");
+                    break;
+            }
+
+            _action.performed += OnSwitchPressed;
+        }
+
+        void OnSwitchPressed(InputAction.CallbackContext ctx) => Next();
+
         void Update()
         {
-            if (Input.GetKeyDown(switchKey)) Next();
+            if (alsoAllowKeyboard && Input.GetKeyDown(keyboardFallbackKey)) Next();
         }
 
         /// <summary>按 铲子 -> 手铲 -> 刷子 -> 铲子 循环。</summary>
