@@ -44,8 +44,19 @@ Shader "SanXingDui/VertexColorLit"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_fwdbase
+
+            // 立体渲染必需：Single Pass Instanced 下，右眼是第二个 instance，
+            // 没有这几个宏的话右眼会画错位置或者直接被剔除，
+            // 表现就是「左眼正常、右眼看不到这层土」。
+            #pragma multi_compile_instancing
+
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
+
+            // 同一份 shader 要同时支持单目和立体：USE_MULTIVIEW 是中间方案，
+            // 而 INSTANCING_ON 才是 Quest / OpenXR 默认的 Single Pass Instanced。
+            UNITY_INSTANCING_BUFFER_START(Props)
+            UNITY_INSTANCING_BUFFER_END(Props)
 
             sampler2D _MainTex;
             sampler2D _BumpMap;
@@ -66,6 +77,7 @@ Shader "SanXingDui/VertexColorLit"
                 float4 tangent : TANGENT;
                 float4 color  : COLOR;
                 float2 uv     : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct v2f
@@ -76,11 +88,19 @@ Shader "SanXingDui/VertexColorLit"
                 float3 wNormal: TEXCOORD1;
                 float3 wTangent: TEXCOORD2;
                 float3 wBinormal: TEXCOORD3;
+                UNITY_VERTEX_OUTPUT_STEREO
             };
 
             v2f vert (appdata v)
             {
                 v2f o;
+
+                // 立体渲染的标志位：把 instance id 带进来、把 stereo 标签带出去。
+                // 少了这两行，右眼拿不到正确的摄像机参数。
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2f, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.uv;
                 o.color = v.color;
@@ -92,6 +112,9 @@ Shader "SanXingDui/VertexColorLit"
 
             fixed4 frag (v2f i) : SV_Target
             {
+                // 立体渲染：片元里也要认一眼当前是哪个眼
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+
                 // 底色贴图 × 顶点色
                 float3 albedo = tex2D(_MainTex, i.uv).rgb * i.color.rgb * _Color.rgb;
 
