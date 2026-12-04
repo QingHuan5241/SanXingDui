@@ -1,4 +1,4 @@
-﻿%YAML 1.1
+%YAML 1.1
 %TAG !u! tag:yousandi.cn,2023:
 --- !u!29 &1
 OcclusionCullingSettings:
@@ -2366,9 +2366,11 @@ MonoBehaviour:
   inputDeadzone: 0.15
   allowKeyboardDebugRotation: 1
   lockWhileCoverClosed: 1
-  returnToPedestalOnRelease: 1
+  alwaysReturnOnRelease: 0
   snapReturnDistance: 0.35
-  returnSpeed: 8
+  snapReturnSpeed: 10
+  useGravityWhenPlacedAside: 1
+  maxDistanceFromPedestal: 8
   minHeightBeforeReset: -1.5
 --- !u!114 &724469383
 MonoBehaviour:
@@ -4212,9 +4214,11 @@ MonoBehaviour:
   inputDeadzone: 0.15
   allowKeyboardDebugRotation: 1
   lockWhileCoverClosed: 1
-  returnToPedestalOnRelease: 1
+  alwaysReturnOnRelease: 0
   snapReturnDistance: 0.35
-  returnSpeed: 8
+  snapReturnSpeed: 10
+  useGravityWhenPlacedAside: 1
+  maxDistanceFromPedestal: 8
   minHeightBeforeReset: -1.5
 --- !u!114 &1123478176
 MonoBehaviour:
@@ -4755,9 +4759,11 @@ MonoBehaviour:
   inputDeadzone: 0.15
   allowKeyboardDebugRotation: 1
   lockWhileCoverClosed: 1
-  returnToPedestalOnRelease: 1
+  alwaysReturnOnRelease: 0
   snapReturnDistance: 0.35
-  returnSpeed: 8
+  snapReturnSpeed: 10
+  useGravityWhenPlacedAside: 1
+  maxDistanceFromPedestal: 8
   minHeightBeforeReset: -1.5
 --- !u!114 &1203245918
 MonoBehaviour:
