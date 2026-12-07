@@ -169,7 +169,31 @@ namespace SanXingDui.Dig
                 CreateLiveRope();
             }
 
+            UpdateBeckon();
+
             if (logState) Debug.Log("[工程绳] 从 1 号桩开始，依次连向 2、3、4 号，最后回到 1 号");
+        }
+
+        /// <summary>
+        /// 让「下一个该连的桩」闪烁提示。
+        ///
+        /// 玩家很难判断该连哪一根，用闪烁直接指出目标，
+        /// 比文字说明直观得多；每连完一段，目标自动跳到下一根。
+        /// </summary>
+        void UpdateBeckon()
+        {
+            if (stakes == null) return;
+
+            if (_finished || _connectedSlots.Count == 0)
+            {
+                stakes.SetBeckon(-1);
+                return;
+            }
+
+            // 下一个目标 = 已连节点数 % 4
+            // 连完 1、2、3 之后回到 0，正好闭合。
+            int next = _connectedSlots.Count % 4;
+            stakes.SetBeckon(next);
         }
 
         /// <summary>
@@ -291,6 +315,9 @@ namespace SanXingDui.Dig
                 return;
             }
 
+            // 这一根连完，闪烁提示跳到下一根
+            UpdateBeckon();
+
             // 最后一段：目标是回到起点桩
             RebuildLiveRope();
         }
@@ -305,6 +332,9 @@ namespace SanXingDui.Dig
         {
             _finished = true;
             if (_liveRope != null) { Destroy(_liveRope.gameObject); _liveRope = null; }
+
+            // 布方完成，不再需要闪烁提示
+            UpdateBeckon();
 
             if (logState) Debug.Log("[工程绳] 四边闭合，布方完成");
             OnRopeCompleted?.Invoke();

@@ -116,7 +116,27 @@ namespace SanXingDui.Dig
         void HandleStakeFailed(string reason) => ShowTemporary("钉不进去", reason, 2.2f);
 
         void HandlePhaseChanged(TrenchLayoutFlow.Phase p) => Refresh();
-        void HandleStakePlaced(int count) => Refresh();
+
+        /// <summary>
+        /// 打桩成功：先刷新进度，再弹一条"已打 N/4"的提示。
+        ///
+        /// 为什么要弹，而不是只改标题
+        ///   玩家打完一根通常还按着侧键，很容易马上被判定"离下一根太远"。
+        ///   如果只把标题里的进度从 0/4 改成 1/4，玩家基本注意不到；
+        ///   弹一条明确的提示，配合 StakeTool 那边的静默期，
+        ///   才能让他确认这一根确实打好了。
+        /// </summary>
+        void HandleStakePlaced(int count)
+        {
+            Refresh();
+
+            int total = stakes != null ? stakes.TotalCount : 4;
+
+            if (count < total)
+                ShowTemporary("打桩成功", $"已打 {count}/{total}　继续下一根", 1.5f);
+            else
+                ShowTemporary("四根木桩已全部打好", "接下来拉工程绳，把四角连起来", 1.8f);
+        }
 
         void HandleCompleted()
         {
@@ -313,9 +333,16 @@ namespace SanXingDui.Dig
         public void ShowTemporary(string title, string body, float seconds = 2.5f)
         {
             if (!_built || _hidden) return;
-            StopCoroutine(nameof(TempRoutine));
-            StartCoroutine(TempRoutine(title, body, seconds));
+
+            // 用 Coroutine 引用停，不能用 StopCoroutine(字符串)：
+            // 那种方式只对 StartCoroutine("方法名") 启动的协程有效。
+            // 停不掉的后果是多次提示的计时器叠在一起，
+            // 先弹的那条结束时会提前把后弹的内容刷掉。
+            if (_tempRoutine != null) StopCoroutine(_tempRoutine);
+            _tempRoutine = StartCoroutine(TempRoutine(title, body, seconds));
         }
+
+        Coroutine _tempRoutine;
 
         IEnumerator TempRoutine(string title, string body, float seconds)
         {
@@ -325,6 +352,7 @@ namespace SanXingDui.Dig
 
             yield return new WaitForSeconds(seconds);
 
+            _tempRoutine = null;
             _lastPhase = (TrenchLayoutFlow.Phase)(-1);   // 强制刷新回正常文案
             Refresh(true);
         }

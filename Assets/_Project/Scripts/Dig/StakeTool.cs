@@ -56,14 +56,27 @@ namespace SanXingDui.Dig
                  "但 VR 里让玩家精确对准 5cm 的桩太难操作。")]
         public float tolerance = 0.35f;
 
-        [Tooltip("按住侧键（Grip/中指键）多久算钉入（秒）")]
+        [Tooltip("按住侧键多久算有效（秒）")]
         public float holdDuration = 0.25f;
+
+        [Tooltip("向下挥动需要累计下移多少米才算打桩成功。\n" +
+                 "0.1 米是很轻松的下压动作，稍微往下一带就能触发。")]
+        public float downSwingDistance = 0.10f;
+
+        [Tooltip("往上抬多少米算这次挥手作废、重新起手")]
+        public float upResetThreshold = 0.06f;
 
         [Tooltip("是否也接受左手侧键")]
         public bool allowLeftGrip = true;
 
         [Tooltip("失败提示的冷却时间（秒），避免连按刷屏")]
         public float failHintCooldown = 2f;
+
+        [Tooltip("打桩成功后的静默期（秒）。\n" +
+                 "这段时间内不弹「走近一点」的失败提示，" +
+                 "让「已打 N/4」的成功提示能完整显示。\n" +
+                 "因为玩家打完一根通常还按着侧键，不静默就会立刻被判成离下一根太远。")]
+        public float successHintHold = 1.5f;
 
         [Header("反馈")]
         public AudioSource audioSource;
@@ -75,6 +88,30 @@ namespace SanXingDui.Dig
         public float pulseSpeed = 2.2f;
         public float pulseMinAlpha = 0.18f;
         public float pulseMaxAlpha = 0.45f;
+
+        [Header("高光")]
+        [Tooltip("普通虚影的颜色（绿色）")]
+        public Color normalGhostColor = new Color(0.35f, 0.85f, 0.45f);
+
+        [Tooltip("被手柄对准时的颜色（亮黄白）")]
+        public Color highlightColor = new Color(0.95f, 1.00f, 0.75f);
+
+        [Tooltip("高光时的透明度范围（比普通虚影更实）")]
+        public float highlightMinAlpha = 0.70f;
+        public float highlightMaxAlpha = 0.92f;
+
+        [Header("顺序闪烁（拉绳阶段）")]
+        [Tooltip("实体木桩钉好后的颜色。拉绳阶段闪烁时以它为基准来回跳")]
+        public Color placedStakeColor = new Color(0.55f, 0.40f, 0.24f);
+
+        [Tooltip("「下一个该连的桩」闪的暗色")]
+        public Color beckonColorDark = new Color(0.30f, 0.75f, 0.40f);
+
+        [Tooltip("「下一个该连的桩」闪的亮色")]
+        public Color beckonColorBright = new Color(1.00f, 0.85f, 0.30f);
+
+        [Tooltip("闪烁速度（每秒相位增量，越大越快）")]
+        public float beckonSpeed = 8f;
 
         [Header("调试")]
         public bool drawDebug = false;
@@ -88,6 +125,25 @@ namespace SanXingDui.Dig
             public GameObject stake;
             public bool done;
             public Renderer[] ghostRenderers;
+
+            /// <summary>玩家手柄是否正对着这一根（打桩阶段的高光）。</summary>
+            public bool highlighted;
+
+            /// <summary>拉绳阶段轮到这一根（顺序闪烁提示）。</summary>
+            public bool beckoning;
+
+            /// <summary>
+            /// 闪烁结束后需要把实体桩恢复成木色。
+            /// 由 SetBeckon 在「从亮到灭」时置位，RestoreStakeColor 处理完清掉。
+            /// 没有它的话，颜色会停在最后一次闪到的黄色上。
+            /// </summary>
+            public bool beckonRestorePending;
+
+            /// <summary>给这个虚影单独设颜色用的属性块。</summary>
+            public MaterialPropertyBlock mpb;
+
+            /// <summary>给实体木桩设颜色用的属性块（和虚影分开，避免互相覆盖）。</summary>
+            public MaterialPropertyBlock stakeMpb;
         }
 
         readonly List<Slot> _slots = new List<Slot>();
@@ -100,6 +156,11 @@ namespace SanXingDui.Dig
         InputAction _gripAction;
         float _gripHoldTime;
         float _lastFailHintTime = -99f;
+        float _lastSuccessTime = -99f;
+
+        // 下挥追踪
+        float _swingAnchorY = -999f;   // 起手基准高度（按住期间的最高点）
+        float _swingTravel;            // 从基准往下走了多少米
 
         /// <summary>已钉好的桩数。</summary>
         public int DoneCount => _doneCount;
@@ -197,9 +258,9 @@ namespace SanXingDui.Dig
         /// <summary>由布方流程在进入 Staking 阶段时调用。</summary>
         public void SetTrenchSize(float size)
         {
-            trenchSize = Mathf.Max(0.5f, size);
-            slotLocalPositions = null;   // 强制重算四角
-            EnsureSlots();
+            // 注意：不能写成 slotLocalPositions = null; EnsureSlots();
+            // 那会把已有的 ghost/stake 引用全部丢掉（详见 ResizeSlots 的注释）。
+            ResizeSlots(size);
         }
 
         /// <summary>
@@ -231,17 +292,28 @@ namespace SanXingDui.Dig
 
         void Update()
         {
-            if (!_active) return;
-
+            // 外观刷新必须一直跑。
+            // 拉绳阶段的「下一个桩闪烁」也靠这里驱动，
+            // 只在打桩阶段跑的话，进了拉绳阶段桩就静止不动了。
             UpdatePulse();
-            DetectGripHold();
+
+            // 只有打桩阶段才接管按住侧键
+            if (_active) DetectGripHold();
         }
 
         // ---------- 桩位与模型 ----------
 
         void EnsureSlots()
         {
-            if (_slots.Count > 0 && slotLocalPositions != null) return;
+            // 只有「还没建过」才初始化。
+            //
+            // 这里原来会无条件重建 _slots，问题很大：
+            //   SetTrenchSize() 会把 slotLocalPositions 清空再调本方法，
+            //   于是 _slots.Clear() 之后新建的 Slot 里 ghost/stake 全是 null，
+            //   而场景里那 8 个模型对象还活着 —— 脚本再也拿不到它们。
+            //   表现就是：一进入打桩阶段，桩和虚影的引用全断，
+            //   颜色改不到、判定也拿不到对象。
+            if (_slots.Count > 0) return;
 
             // 没有显式给坐标就按探方外框算四角
             if (slotLocalPositions == null || slotLocalPositions.Length == 0)
@@ -261,6 +333,45 @@ namespace SanXingDui.Dig
                 _slots.Add(new Slot { localPos = p });
 
             _doneCount = 0;
+        }
+
+        /// <summary>
+        /// 探方尺寸变化时重算桩位坐标，但保留已经建好的模型对象。
+        ///
+        /// 单独写一个方法而不是复用 EnsureSlots：
+        ///   桩位坐标要更新，但 ghost/stake 不能丢，
+        ///   所以只改 localPos，把模型挪到新位置即可。
+        /// </summary>
+        void ResizeSlots(float size)
+        {
+            trenchSize = Mathf.Max(0.5f, size);
+            float s = trenchSize;
+
+            var newPositions = new[]
+            {
+                new Vector3(0f, 0f, 0f),
+                new Vector3(s, 0f, 0f),
+                new Vector3(s, 0f, s),
+                new Vector3(0f, 0f, s),
+            };
+
+            // 首次调用：走正常的初始化流程
+            if (_slots.Count == 0)
+            {
+                slotLocalPositions = newPositions;
+                EnsureSlots();
+                return;
+            }
+
+            // 已有 slot：只更新坐标，并把模型挪过去
+            slotLocalPositions = newPositions;
+            for (int i = 0; i < _slots.Count && i < newPositions.Length; i++)
+            {
+                _slots[i].localPos = newPositions[i];
+                Vector3 world = newPositions[i] + Vector3.up * stakeGroundOffset;
+                if (_slots[i].ghost != null) _slots[i].ghost.transform.localPosition = world;
+                if (_slots[i].stake != null) _slots[i].stake.transform.localPosition = world;
+            }
         }
 
         void BuildAll()
@@ -364,11 +475,11 @@ namespace SanXingDui.Dig
             return m;
         }
 
-        static Material MakeStakeMaterial()
+        Material MakeStakeMaterial()
         {
             var sh = Shader.Find("Standard");
             var m = new Material(sh) { name = "StakeMat" };
-            m.color = new Color(0.55f, 0.40f, 0.24f);   // 木头色
+            m.color = placedStakeColor;   // 木头色，和闪烁基准保持一致
             return m;
         }
 
@@ -377,19 +488,188 @@ namespace SanXingDui.Dig
         void UpdatePulse()
         {
             _pulse += Time.deltaTime * pulseSpeed;
+            _beckonPulse += Time.deltaTime * beckonSpeed;
+
             float t = (Mathf.Sin(_pulse) + 1f) * 0.5f;
             float a = Mathf.Lerp(pulseMinAlpha, pulseMaxAlpha, t);
 
             foreach (var s in _slots)
             {
-                if (s.done || s.ghostRenderers == null) continue;
-                foreach (var r in s.ghostRenderers)
+                // 闪烁的目标对象随状态变：
+                //   未钉的桩 → 作用在「虚影」上（玩家要在这里打桩）
+                //   已钉的桩 → 作用在「实体木桩」上（拉绳阶段要连它）
+                // 原来只处理虚影，而拉绳阶段所有桩都已钉好、虚影是关掉的，
+                // 所以闪烁完全看不出来。
+                if (s.beckoning)
                 {
-                    if (r == null || r.sharedMaterial == null) continue;
-                    var c = r.sharedMaterial.color;
-                    c.a = a;
-                    r.sharedMaterial.color = c;
+                    ApplyBeckon(s);
+                    continue;
                 }
+
+                // 已钉好、但当前不轮到它闪：把实体桩恢复成木色。
+                // 不恢复的话，颜色会停在「上一次闪到的那一帧」的黄色上，
+                // 玩家连完之后会看到一根卡在亮黄色的桩。
+                if (s.done)
+                {
+                    RestoreStakeColor(s);
+                    continue;
+                }
+
+                var renderers = s.ghostRenderers;
+                if (renderers == null || renderers.Length == 0)
+                {
+                    if (s.ghost == null) continue;
+                    renderers = s.ghost.GetComponentsInChildren<Renderer>(true);
+                    s.ghostRenderers = renderers;
+                }
+
+                Color baseColor;
+                float alpha;
+
+                if (s.highlighted)
+                {
+                    // 高光（打桩阶段）：偏白、更实
+                    baseColor = highlightColor;
+                    alpha = Mathf.Lerp(highlightMinAlpha, highlightMaxAlpha, t);
+                }
+                else
+                {
+                    // 普通：绿色呼吸
+                    baseColor = normalGhostColor;
+                    alpha = a;
+                }
+
+                SetRendererColor(renderers, baseColor, alpha, s.mpb, s, false);
+            }
+        }
+
+        /// <summary>
+        /// 把实体桩恢复成木色。
+        ///
+        /// 只在「刚从闪烁状态退出来」时写一次：
+        /// 每帧都写没必要，而且会一直覆盖掉别的地方对桩颜色的改动。
+        /// </summary>
+        void RestoreStakeColor(Slot s)
+        {
+            if (!s.beckonRestorePending) return;   // 已经是木色，不用管
+            if (s.stake == null) return;
+
+            s.beckonRestorePending = false;
+
+            var stakeRenderers = s.stake.GetComponentsInChildren<Renderer>(true);
+            SetRendererColor(stakeRenderers, placedStakeColor, 1f, s.stakeMpb, s, true);
+        }
+
+        /// <summary>
+        /// 让某一根桩闪烁。
+        /// 已钉好 → 闪实体木桩；还没钉 → 闪虚影。
+        /// </summary>
+        void ApplyBeckon(Slot s)
+        {
+            float k = (Mathf.Sin(_beckonPulse) + 1f) * 0.5f;
+
+            if (s.done && s.stake != null)
+            {
+                // 实体木桩是不透明的，只改颜色、不改透明度，
+                // 靠亮黄和木色的来回切换产生闪烁感。
+                var stakeRenderers = s.stake.GetComponentsInChildren<Renderer>(true);
+                Color sc = Color.Lerp(placedStakeColor, beckonColorBright, k);
+                sc.a = 1f;
+                SetRendererColor(stakeRenderers, sc, 1f, s.stakeMpb, s, true);
+            }
+            else if (s.ghost != null)
+            {
+                // 虚影是半透明的，颜色和透明度一起跳
+                var ghostRenderers = s.ghostRenderers;
+                if (ghostRenderers == null || ghostRenderers.Length == 0)
+                    ghostRenderers = s.ghost.GetComponentsInChildren<Renderer>(true);
+
+                Color gc = Color.Lerp(beckonColorDark, beckonColorBright, k);
+                float ga = Mathf.Lerp(0.45f, 0.95f, k);
+                SetRendererColor(ghostRenderers, gc, ga, s.mpb, s, false);
+            }
+        }
+
+        /// <summary>
+        /// 给一批渲染器上色。
+        ///
+        /// 同时写材质本体和 PropertyBlock：
+        ///   材质本体 —— 每个桩都 new 了一份独立材质，改它会正常显示
+        ///   PropertyBlock —— 兜底，某些渲染路径下材质本体不刷新
+        /// 两条都写能确保颜色一定可见；因为材质本来就是每个桩独立的，
+        /// 不会出现「改一个四根一起变」的问题。
+        /// </summary>
+        void SetRendererColor(Renderer[] renderers, Color color, float alpha,
+                              MaterialPropertyBlock block, Slot s, bool isStake)
+        {
+            if (renderers == null) return;
+
+            Color c = color;
+            c.a = alpha;
+
+            foreach (var r in renderers)
+            {
+                if (r == null) continue;
+
+                // 1) 材质本体
+                var mat = r.sharedMaterial;
+                if (mat != null)
+                {
+                    if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
+                    else mat.color = c;
+                }
+
+                // 2) PropertyBlock 兜底
+                if (block == null)
+                {
+                    if (isStake)
+                    {
+                        if (s.stakeMpb == null) s.stakeMpb = new MaterialPropertyBlock();
+                        block = s.stakeMpb;
+                    }
+                    else
+                    {
+                        if (s.mpb == null) s.mpb = new MaterialPropertyBlock();
+                        block = s.mpb;
+                    }
+                }
+
+                r.GetPropertyBlock(block);
+                block.SetColor("_Color", c);
+                r.SetPropertyBlock(block);
+            }
+        }
+
+        float _beckonPulse;
+
+        /// <summary>设置哪一根高亮。传 -1 表示都不亮。</summary>
+        void SetHighlight(int index)
+        {
+            for (int i = 0; i < _slots.Count; i++)
+                _slots[i].highlighted = (i == index);
+        }
+
+        /// <summary>
+        /// 拉绳阶段：让「下一个该连的桩」闪烁提示。传 -1 清空。
+        ///
+        /// 为什么用闪烁而不是常亮
+        ///   四根桩分布在 5×5 的四个角，玩家很难判断该连哪一根。
+        ///   闪烁比常亮更抓注意力，而且连完一段后目标会跳到下一根，
+        ///   用颜色 + 明暗跳动最容易让人一眼跟上。
+        /// </summary>
+        public void SetBeckon(int index)
+        {
+            for (int i = 0; i < _slots.Count; i++)
+            {
+                var s = _slots[i];
+                bool want = (i == index);
+
+                // 从「闪」变成「不闪」：标记需要恢复木色。
+                // 只在下降沿置位，避免每帧都设置。
+                if (s.beckoning && !want && s.done)
+                    s.beckonRestorePending = true;
+
+                s.beckoning = want;
             }
         }
 
@@ -411,49 +691,127 @@ namespace SanXingDui.Dig
         {
             if (_gripAction == null) return;
 
-            bool held = _gripAction.IsPressed() || KeyboardGripHeld();
-
-            if (!held)
-            {
-                _gripHoldTime = 0f;
-                return;
-            }
-
             if (_hand == null) _hand = ResolveHand();
             if (_hand == null) return;
 
-            // 找到离手最近、且还没钉的桩位
+            // 找到离手最近、且还没钉的桩位。
+            //
+            // 注意：这一段必须放在「是否按住侧键」判断之前。
+            // 高光要每帧更新（不看按键），如果放在后面，
+            // 玩家不按键时就永远看不到哪一根被对准了。
             Vector3 handLocal = transform.InverseTransformPoint(_hand.position);
             Slot best = null;
             float bestDist = float.MaxValue;
+            int bestIndex = -1;
 
-            foreach (var s in _slots)
+            for (int i = 0; i < _slots.Count; i++)
             {
+                var s = _slots[i];
                 if (s.done) continue;
                 Vector3 d = s.localPos - handLocal;
                 d.y = 0f;
                 float dist = d.magnitude;
-                if (dist < bestDist) { bestDist = dist; best = s; }
+                if (dist < bestDist) { bestDist = dist; best = s; bestIndex = i; }
             }
 
+            // 高光：离得够近就亮
+            SetHighlight(best != null && bestDist <= tolerance ? bestIndex : -1);
+
             if (best == null) return;
+
+            bool held = _gripAction.IsPressed() || KeyboardGripHeld();
+            if (!held)
+            {
+                _gripHoldTime = 0f;
+                ResetSwing();
+                return;
+            }
+
+            // 按住侧键期间，追踪手柄往下走了多少
+            UpdateSwing(_hand.position);
 
             if (bestDist > tolerance)
             {
                 // 按住了但离桩太远：累计一会儿再提示，避免刚按下就喊
                 _gripHoldTime += Time.deltaTime;
+
+                // 打桩成功后有一小段静默期：
+                // 玩家打完一根通常还按着侧键不放，紧接着就会被判成
+                // 「离下一根太远」，马上弹出失败提示把成功提示顶掉。
+                // 这段时间里不报失败，让「已打 1/4」的提示能看清楚。
+                if (Time.time - _lastSuccessTime < successHintHold)
+                {
+                    _gripHoldTime = 0f;
+                    return;
+                }
+
                 if (_gripHoldTime > holdDuration)
                     FailHint($"离木桩还差 {(bestDist - tolerance):F1} 米，走近一点");
                 return;
             }
 
-            // 位置对了，开始计时
+            // 位置对了：要同时满足「按住够久」和「向下挥够距离」才算打桩成功。
+            //
+            // 为什么还要下挥
+            //   只按侧键时，玩家站在原地不动就能打完整根桩，
+            //   完全没有「把桩按进土里」的动作感。加上一段向下的位移，
+            //   动作就和真实打桩对上了，也不会误触。
             _gripHoldTime += Time.deltaTime;
-            if (_gripHoldTime >= holdDuration)
+
+            if (_gripHoldTime >= holdDuration && _swingTravel >= downSwingDistance)
             {
                 _gripHoldTime = 0f;
+                ResetSwing();
                 PlaceStake(best);
             }
+        }
+
+        /// <summary>
+        /// 追踪手柄向下的位移。
+        ///
+        /// 规则
+        ///   起手基准 anchor 取按住期间的最高点；手柄往下走就累计行程。
+        ///   往上抬超过 upResetThreshold 视为重新起手，基准抬高到新的位置。
+        ///
+        /// 用「累计向下位移」而不是「速度」：
+        ///   速度阈值对帧率和采样很敏感，挥快了读不到、挥慢了不达标；
+        ///   距离是确定可复现的，玩家慢慢往下压也能触发。
+        /// </summary>
+        void UpdateSwing(Vector3 handPos)
+        {
+            if (_swingAnchorY < -900f)
+            {
+                // 刚开始按：记下基准高度
+                _swingAnchorY = handPos.y;
+                _swingTravel = 0f;
+                return;
+            }
+
+            // 比基准还高：把基准抬上去（重新起手）
+            if (handPos.y > _swingAnchorY)
+            {
+                _swingAnchorY = handPos.y;
+                _swingTravel = 0f;
+                return;
+            }
+
+            float travel = _swingAnchorY - handPos.y;
+
+            // 往上回收超过阈值：这次挥手作废，重新起手
+            if (travel > downSwingDistance + upResetThreshold)
+            {
+                _swingAnchorY = handPos.y;
+                _swingTravel = 0f;
+                return;
+            }
+
+            _swingTravel = travel;
+        }
+
+        void ResetSwing()
+        {
+            _swingAnchorY = -999f;
+            _swingTravel = 0f;
         }
 
         /// <summary>编辑器里没有手柄时，用键盘 G 模拟侧键。</summary>
@@ -479,6 +837,11 @@ namespace SanXingDui.Dig
         {
             s.done = true;
             _doneCount++;
+
+            // 记录成功时间：接下来 successHintHold 秒内不报失败提示，
+            // 让「已打 N/4」能完整显示（玩家通常还按着侧键）
+            _lastSuccessTime = Time.time;
+            _gripHoldTime = 0f;
 
             if (s.ghost != null) s.ghost.SetActive(false);
             if (s.stake != null) s.stake.SetActive(true);
