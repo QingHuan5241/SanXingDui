@@ -57,6 +57,12 @@ desktop.ini
 sysinfo.txt
 crashlytics-build.properties
 
+# ---------- 模型导入副产物 ----------
+# Unity 导入 FBX 时会自动生成 .fbm 目录（贴图与材质的副本），
+# 每次重新导入内容都可能变化，不需要进版本库。
+*.fbm/
+*.fbm.meta
+
 # ---------- 临时文件 ----------
 *~
 *.swp

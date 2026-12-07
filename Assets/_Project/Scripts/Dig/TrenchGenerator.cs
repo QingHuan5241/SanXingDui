@@ -1,3 +1,4 @@
+// rev-01bbf6
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -46,6 +47,11 @@ namespace SanXingDui.Dig
         public float trenchDepth = 1.5f;
 
         [Header("生成选项")]
+        [Tooltip("是否在 Awake 时自动生成探方。\n" +
+                 "关掉后场景里不会有隔梁和网格，由布方流程（TrenchLayoutFlow）\n" +
+                 "在玩家完成罗盘定位、打桩、拉绳之后手动调用 Generate()。")]
+        public bool generateOnAwake = false;
+
         public bool generateRidges = true;
 
         [Tooltip("是否生成关键柱（两梁交汇处的 1×1 方块）。\n" +
@@ -106,7 +112,9 @@ namespace SanXingDui.Dig
 
         void Awake()
         {
-            if (Application.isPlaying) Generate();
+            // 布方流程需要空地开场，此时不能自动生成。
+            // 由 TrenchLayoutFlow 在玩家布好方之后调用 Generate()。
+            if (Application.isPlaying && generateOnAwake) Generate();
         }
 
 #if UNITY_EDITOR
@@ -132,6 +140,11 @@ namespace SanXingDui.Dig
 
         public void GenerateIfNeeded()
         {
+            // 布方流程下（generateOnAwake = false）不在编辑器里自动补建：
+            // 否则改一个参数探方就从空地里冒出来，和「开场是空地」冲突。
+            // 需要看效果时用右键菜单「重建探方」手动生成。
+            if (!generateOnAwake && transform.childCount == 0) return;
+
             bool changed = !Mathf.Approximately(_snapDigSize, digSize)
                         || !Mathf.Approximately(_snapRidgeWidth, ridgeWidth)
                         || !Mathf.Approximately(_snapGround, groundLevel)
@@ -337,11 +350,139 @@ namespace SanXingDui.Dig
                 var rend = seg.GetComponent<Renderer>();
                 if (rend != null) rend.sharedMaterial = MakeLayerMat(L, Mathf.Max(size.x, size.z), _ridgeMats);
 
+                // 按真实世界尺寸重算 UV。
+                //
+                // 为什么要重算
+                //   Cube 的默认 UV 每个面都是 0~1，不管这个面多大。
+                //   土梁是 5m×0.2m×1m 这种细长的块，
+                //   同样一张贴图铺在 5 米长和 0.2 米高的面上，
+                //   结果就是长边被拉得极细、短边几乎没变化 —— 纹理严重拉伸。
+                //   土层那边是按「整个 worldSize 归一化」算的，
+                //   相当于每 textureTiling 米重复一次，土梁必须用同一套尺度才对得上。
+                ApplyWorldUV(seg, size, L);
+
+                // 顶点色也要补上。
+                //
+                // 着色器算的是：贴图 × 顶点色 × _Color。
+                //   土层：顶点色 = layerColor，_Color = layerColor  → layerColor 乘两次
+                //   Cube：顶点色默认是纯白，_Color = layerColor  → 只乘一次
+                // 少乘一次的结果就是土梁明显偏亮、偏淡，看起来像另一种土。
+                // 这里把 Cube 的顶点色统一刷成 layerColor，两边就一致了。
+                ApplyVertexColor(seg, L);
+
                 cursorTop = segBottom;
                 if (cursorTop <= bottom + 0.0001f) break;
             }
 
             return root.transform;
+        }
+
+        /// <summary>
+        /// 把土梁的顶点色刷成和土层一致。
+        ///
+        /// 着色器里颜色是这么算的：
+        ///   albedo = 贴图 × 顶点色.rgb × _Color.rgb
+        ///   ao     = lerp(0.60, 1.0, 顶点色.a)      然后乘进最终颜色
+        ///
+        /// 所以顶点色既影响颜色也影响亮度，必须和土层用同一套规则：
+        ///   土层 RGB   = layerColor × Lerp(0.88, 1.12, perlinNoise)
+        ///   土层 Alpha = Clamp(0.72 + 相邻格高度差 × 3.2, 0.55, 1.0)
+        ///
+        /// 土梁是规整的长方体，表面高度几乎不变，所以：
+        ///   高度差 ≈ 0 → alpha ≈ 0.72（和土层平坦处的 AO 一致）
+        ///   RGB 仍按每个顶点自己的世界位置取同样的 perlin 噪声，
+        ///   这样梁上的颗粒感和地面就是连续的，不会「梁比地亮一块」。
+        /// </summary>
+        static void ApplyVertexColor(GameObject seg, SoilLayer layer)
+        {
+            var mf = seg.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) return;
+
+            var mesh = mf.sharedMesh;
+            var verts = mesh.vertices;
+            var colors = new Color[verts.Length];
+
+            // 和土层一致的噪声频率：土层是按 5cm 网格、世界坐标取的
+            float noiseScale = 12f;
+
+            for (int i = 0; i < colors.Length; i++)
+            {
+                Vector3 wp = seg.transform.TransformPoint(verts[i]);
+
+                // PerlinNoise 用世界 XZ + 一点 Y，让侧面和顶面的花纹连续
+                float n = Mathf.PerlinNoise(wp.x * noiseScale + 13.7f, wp.z * noiseScale + 7.3f);
+                n = Mathf.Clamp01(n);
+
+                Color c = layer.layerColor * Mathf.Lerp(0.88f, 1.12f, n);
+
+                // 梁面平整 → 高度差约等于 0 → AO 取基准值 0.72，
+                // 与土层没挖过的地方一致
+                c.a = 0.72f;
+
+                colors[i] = c;
+            }
+
+            mesh.colors = colors;
+        }
+
+        /// <summary>
+        /// 把 Cube 的默认 UV（每面 0~1）重算成「按世界米数展开」。
+        ///
+        /// 土层那边是整个世界 4×4 归一化到 0~1，配合 texScale = worldSize/textureTiling，
+        /// 效果等于每 textureTiling 米重复一次贴图。
+        /// 土梁的每个侧面尺寸都不同（长边 5m、高 0.2m），
+        /// 用 Cube 默认 UV 会让长边被极度拉伸。
+        /// 这里按每个面的实际尺寸算 UV，让贴图密度和地面一致。
+        /// </summary>
+        static void ApplyWorldUV(GameObject seg, Vector3 size, SoilLayer layer)
+        {
+            var mf = seg.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) return;
+
+            // 复制一份网格，避免改动共享的内置 Cube 网格
+            var mesh = Object.Instantiate(mf.sharedMesh);
+            mf.sharedMesh = mesh;
+
+            var verts = mesh.vertices;
+            var uvs = new Vector2[verts.Length];
+
+            // TextureTiling 决定「一张贴图代表多少米」。
+            // 材质里已经把 scale 设成 worldSize/textureTiling，
+            // 所以这里 UV 只要按 worldSize 归一化即可，乘法和土层保持一致。
+            float ws = Mathf.Max(0.1f, layer.worldSize);
+
+            for (int k = 0; k < verts.Length; k++)
+            {
+                Vector3 v = verts[k];
+
+                // 判断这个顶点属于哪个面：看它离包围盒边界的距离
+                float dxMin = v.x + 0.5f, dxMax = 0.5f - v.x;
+                float dyMin = v.y + 0.5f, dyMax = 0.5f - v.y;
+                float dzMin = v.z + 0.5f, dzMax = 0.5f - v.z;
+
+                float m = Mathf.Min(Mathf.Min(dxMin, dxMax),
+                          Mathf.Min(Mathf.Min(dyMin, dyMax),
+                                    Mathf.Min(dzMin, dzMax)));
+
+                if (Mathf.Approximately(m, dyMin) || Mathf.Approximately(m, dyMax))
+                {
+                    // 上下两个面：用 X/Z 的米数（顶面几乎看不到，但保持一致）
+                    uvs[k] = new Vector2(v.x * size.x / ws, v.z * size.z / ws);
+                }
+                else if (Mathf.Approximately(m, dxMin) || Mathf.Approximately(m, dxMax))
+                {
+                    // 左右两个面：横轴是 Z 方向长度，纵轴是高度
+                    uvs[k] = new Vector2(v.z * size.z / ws, v.y * size.y / ws);
+                }
+                else
+                {
+                    // 前后两个面：横轴是 X 方向长度，纵轴是高度
+                    uvs[k] = new Vector2(v.x * size.x / ws, v.y * size.y / ws);
+                }
+            }
+
+            mesh.uv = uvs;
+            mesh.RecalculateTangents();   // 法线贴图需要正确的切线
         }
 
         /// <summary>场景里的三层土，按顶面高度从高到低排好。</summary>
@@ -376,14 +517,17 @@ namespace SanXingDui.Dig
             var mat = new Material(sh) { name = $"RidgeMat_{layer.name}" };
             if (register != null) register.Add(mat);
 
+            // 和土层一致的组合：
+            //   _Color = layerColor，贴图 = 本层 albedo
+            // 贴图密度由两处共同决定：
+            //   1) ApplyWorldUV 把 UV 按「米 / worldSize」展开
+            //   2) 材质缩放 = worldSize / textureTiling
+            //   两者相乘 => 每 textureTiling 米重复一次贴图，和土层完全一致。
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", layer.layerColor);
 
-            // 土层里一个「贴图单位」覆盖多少米
-            float texMeters = Mathf.Max(0.1f, layer.textureTiling);
-            float tiles = Mathf.Max(1f, Mathf.Round(spanMeters / texMeters));
-
-            // 横竖用同一个次数：Cube 六个面共享 UV，分开设会在某个面上出错
-            var scale = new Vector2(tiles, tiles);
+            float tile = Mathf.Max(0.1f, layer.textureTiling);
+            float ws = Mathf.Max(0.1f, layer.worldSize);
+            var scale = new Vector2(ws / tile, ws / tile);
 
             if (mat.HasProperty("_MainTex"))
             {
@@ -398,12 +542,15 @@ namespace SanXingDui.Dig
                 mat.EnableKeyword("_NORMALMAP");
             }
 
-            // 隔梁的可见面几乎全是竖直的立面，主光照不到，
-            // 用默认那套半球光会整体发暗、看不清分层。
-            // 和坑壁一样压平成一组高亮度的环境光。
-            if (mat.HasProperty("_AmbSky")) mat.SetColor("_AmbSky", new Color(0.95f, 0.96f, 1.00f));
-            if (mat.HasProperty("_AmbGround")) mat.SetColor("_AmbGround", new Color(0.88f, 0.84f, 0.78f));
-            if (mat.HasProperty("_AoStrength")) mat.SetFloat("_AoStrength", 0f);
+            // 环境光与 AO 也和土层保持一致。
+            //
+            // 之前这里把天地两色都提到接近 1、并把 AO 关掉，
+            // 是为了让背光面不发黑；但那样会把贴图本色洗掉，
+            // 梁和地面的同一种土呈现成两种颜色。
+            // 现在交还给和土层相同的半球光，亮度由着色器保证。
+            if (mat.HasProperty("_AmbSky")) mat.SetColor("_AmbSky", new Color(0.46f, 0.47f, 0.52f));
+            if (mat.HasProperty("_AmbGround")) mat.SetColor("_AmbGround", new Color(0.26f, 0.22f, 0.17f));
+            if (mat.HasProperty("_AoStrength")) mat.SetFloat("_AoStrength", 1f);
 
             return mat;
         }
