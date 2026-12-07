@@ -7,5 +7,7 @@ namespace Archaeology.Toolbelt
     {
         Compass = 0,        // 指南针
         LuoyangShovel = 1,  // 洛阳铲
+        Trowel = 2,         // 手铲
+        Brush = 3,          // 刷子
     }
 }

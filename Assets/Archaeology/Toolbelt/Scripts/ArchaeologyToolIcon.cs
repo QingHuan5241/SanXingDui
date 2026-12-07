@@ -53,6 +53,12 @@ namespace Archaeology.Toolbelt
                 case ArchaeologyToolType.LuoyangShovel:
                     DrawLuoyangShovel(vh, center, unit);
                     break;
+                case ArchaeologyToolType.Trowel:
+                    DrawTrowel(vh, center, unit);
+                    break;
+                case ArchaeologyToolType.Brush:
+                    DrawBrush(vh, center, unit);
+                    break;
             }
         }
 
@@ -133,6 +139,69 @@ namespace Archaeology.Toolbelt
             var innerTip = Pt(-0.81f, 0.0f);
             DrawQuad(vh, innerTopL, innerTopR, innerBotR, innerBotL, cavityTint);
             DrawTriangle(vh, innerBotL, innerBotR, innerTip, cavityTint);
+        }
+
+        void DrawTrowel(VertexHelper vh, Vector2 c, float u)
+        {
+            var mainTint = color;
+            var handleTint = new Color(accentColor.r, accentColor.g, accentColor.b, mainTint.a);
+            var ridgeTint = new Color(mainTint.r * 0.62f, mainTint.g * 0.65f, mainTint.b * 0.68f, mainTint.a * 0.92f);
+
+            // 45° 斜置考古尖头手铲：右上方木柄 + 弯折金属颈 + 左下方尖三角形宽铲面
+            var axis = new Vector2(0.68f, 0.73f).normalized;
+            var perp = new Vector2(-axis.y, axis.x);
+
+            Vector2 Pt(float along, float across) => c + axis * (along * u) + perp * (across * u);
+
+            // 粗木柄（带圆润末端）
+            DrawSegment(vh, Pt(0.84f, 0.06f), Pt(0.32f, 0.06f), u * 0.18f, handleTint);
+            DrawDisc(vh, Pt(0.84f, 0.06f), u * 0.095f, 12, handleTint);
+
+            // 金属套环 + 曲颈连接杆
+            DrawSegment(vh, Pt(0.34f, 0.06f), Pt(0.24f, 0.06f), u * 0.21f, mainTint);
+            DrawSegment(vh, Pt(0.26f, 0.06f), Pt(0.08f, -0.03f), u * 0.085f, mainTint);
+
+            // 标志性考古尖头三角形铲面（宽肩收尖）
+            var shoulderL = Pt(0.08f, -0.34f);
+            var shoulderR = Pt(0.08f, 0.28f);
+            var midL = Pt(-0.32f, -0.30f);
+            var midR = Pt(-0.32f, 0.24f);
+            var tip = Pt(-0.88f, -0.03f);
+
+            DrawQuad(vh, shoulderL, shoulderR, midR, midL, mainTint);
+            DrawTriangle(vh, midL, midR, tip, mainTint);
+
+            // 铲面中央脊线（增强立体金属质感）
+            DrawSegment(vh, Pt(0.04f, -0.03f), Pt(-0.72f, -0.03f), u * 0.045f, ridgeTint);
+        }
+
+        void DrawBrush(VertexHelper vh, Vector2 c, float u)
+        {
+            var mainTint = color;
+            var ferruleTint = new Color(accentColor.r, accentColor.g, accentColor.b, mainTint.a);
+            var handleTint = new Color(mainTint.r * 0.85f, mainTint.g * 0.82f, mainTint.b * 0.76f, mainTint.a);
+            var grooveTint = new Color(mainTint.r * 0.28f, mainTint.g * 0.30f, mainTint.b * 0.34f, mainTint.a * 0.92f);
+
+            // 45° 斜置考古清理刷：右上方扁平木柄 + 金属束毛箍 + 左下方微张宽毛刷头
+            var axis = new Vector2(0.66f, 0.75f).normalized;
+            var perp = new Vector2(-axis.y, axis.x);
+
+            Vector2 Pt(float along, float across) => c + axis * (along * u) + perp * (across * u);
+
+            // 锥形刷柄（由尾端向束箍略宽）
+            DrawQuad(vh, Pt(0.86f, -0.08f), Pt(0.86f, 0.08f), Pt(0.14f, 0.17f), Pt(0.14f, -0.17f), handleTint);
+            DrawDisc(vh, Pt(0.86f, 0f), u * 0.085f, 12, handleTint);
+
+            // 金属束箍（亮色区分）
+            DrawQuad(vh, Pt(0.16f, -0.22f), Pt(0.16f, 0.22f), Pt(-0.04f, 0.24f), Pt(-0.04f, -0.24f), ferruleTint);
+
+            // 宽毛刷头部（略向外散开）
+            DrawQuad(vh, Pt(-0.05f, -0.24f), Pt(-0.05f, 0.24f), Pt(-0.76f, 0.32f), Pt(-0.76f, -0.32f), mainTint);
+
+            // 刷毛纹理分缝（清晰表达软毛质感）
+            DrawSegment(vh, Pt(-0.14f, -0.13f), Pt(-0.75f, -0.18f), u * 0.04f, grooveTint);
+            DrawSegment(vh, Pt(-0.14f, 0.0f), Pt(-0.75f, 0.0f), u * 0.04f, grooveTint);
+            DrawSegment(vh, Pt(-0.14f, 0.13f), Pt(-0.75f, 0.18f), u * 0.04f, grooveTint);
         }
 
         static void DrawSegment(VertexHelper vh, Vector2 start, Vector2 end, float width, Color tint)

@@ -309,7 +309,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &8284227545422120716
 RectTransform:
   m_ObjectHideFlags: 0
@@ -385,7 +385,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &6972005156835140876
 RectTransform:
   m_ObjectHideFlags: 0
@@ -535,7 +535,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &8739768144343406083
 RectTransform:
   m_ObjectHideFlags: 0
@@ -583,7 +583,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "\u7A7A\u69FD\u4F4D"
+  m_text: "\u624B\u94F2"
   m_enableAdvanceTextProcess: 0
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 1b3c5e617754c2446ae289049669a457, type: 2}
@@ -593,8 +593,8 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
-  m_fontColor: {r: 1, g: 1, b: 1, a: 1}
+    rgba: 4294439664
+  m_fontColor: {r: 0.94, g: 0.95, b: 0.97, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
   m_fontColorGradient:
@@ -1488,7 +1488,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 2100000, guid: 6685dbc1c2ca9da4aa345dcce7867e94, type: 2}
-  m_Color: {r: 0.022, g: 0.026, b: 0.036, a: 0.76}
+  m_Color: {r: 0.032, g: 0.038, b: 0.05, a: 0.92}
   m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   innerRadius: 118
@@ -1881,7 +1881,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &4013050934592080693
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1922,11 +1922,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 2100000, guid: 6685dbc1c2ca9da4aa345dcce7867e94, type: 2}
-  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_Color: {r: 0.94, g: 0.95, b: 0.97, a: 1}
   m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
-  toolType: 1
-  accentColor: {r: 0.86, g: 0.67, b: 0.34, a: 1}
+  toolType: 3
+  accentColor: {r: 0.85, g: 0.68, b: 0.32, a: 1}
 --- !u!1 &3238077853717537663
 GameObject:
   m_ObjectHideFlags: 0
@@ -2172,7 +2172,7 @@ GameObject:
   - component: {fileID: 5858447846720426098}
   m_Layer: 0
   m_HasEditorInfo: 1
-  m_Name: RadialSlot_6_Empty
+  m_Name: RadialSlot_6_Brush
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2212,10 +2212,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 27ac743ccc4ed2149bb6c225a4c8cb7b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  hasTool: 0
-  toolType: 1
-  displayName: "\u7A7A\u69FD\u4F4D"
-  subtitle: 
+  hasTool: 1
+  toolType: 3
+  displayName: "\u5237\u5B50"
+  subtitle: "\u6D6E\u571F\u6E05\u7406"
   centerAngleDeg: 270
   halfAngleDeg: 22.5
   wedgeGraphic: {fileID: 3200488953799183394}
@@ -2937,7 +2937,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 2100000, guid: 6685dbc1c2ca9da4aa345dcce7867e94, type: 2}
-  m_Color: {r: 0.022, g: 0.026, b: 0.036, a: 0.76}
+  m_Color: {r: 0.032, g: 0.038, b: 0.05, a: 0.92}
   m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   innerRadius: 118
@@ -3680,7 +3680,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &3511249788386276793
 RectTransform:
   m_ObjectHideFlags: 0
@@ -3728,7 +3728,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "\u7A7A\u69FD\u4F4D"
+  m_text: "\u5237\u5B50"
   m_enableAdvanceTextProcess: 0
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 1b3c5e617754c2446ae289049669a457, type: 2}
@@ -3738,8 +3738,8 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
-  m_fontColor: {r: 1, g: 1, b: 1, a: 1}
+    rgba: 4294439664
+  m_fontColor: {r: 0.94, g: 0.95, b: 0.97, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
   m_fontColorGradient:
@@ -4026,7 +4026,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &7401053848764489791
 RectTransform:
   m_ObjectHideFlags: 0
@@ -4067,11 +4067,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 2100000, guid: 6685dbc1c2ca9da4aa345dcce7867e94, type: 2}
-  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_Color: {r: 0.94, g: 0.95, b: 0.97, a: 1}
   m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
-  toolType: 1
-  accentColor: {r: 0.86, g: 0.67, b: 0.34, a: 1}
+  toolType: 2
+  accentColor: {r: 0.78, g: 0.56, b: 0.3, a: 1}
 --- !u!1 &7029074635795998468
 GameObject:
   m_ObjectHideFlags: 0
@@ -4960,7 +4960,7 @@ GameObject:
   - component: {fileID: 8052558649665479517}
   m_Layer: 0
   m_HasEditorInfo: 1
-  m_Name: RadialSlot_2_Empty
+  m_Name: RadialSlot_2_Trowel
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5000,10 +5000,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 27ac743ccc4ed2149bb6c225a4c8cb7b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  hasTool: 0
-  toolType: 1
-  displayName: "\u7A7A\u69FD\u4F4D"
-  subtitle: 
+  hasTool: 1
+  toolType: 2
+  displayName: "\u624B\u94F2"
+  subtitle: "\u7CBE\u7EC6\u522E\u571F"
   centerAngleDeg: 90
   halfAngleDeg: 22.5
   wedgeGraphic: {fileID: 5726258497253930450}

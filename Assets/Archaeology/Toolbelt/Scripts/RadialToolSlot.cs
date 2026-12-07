@@ -124,24 +124,39 @@ namespace Archaeology.Toolbelt
                 equippedArcGraphic.color = equippedArcColor;
             }
 
-            if (toolIcon != null && hasTool)
+            if (toolIcon != null)
             {
-                toolIcon.ToolType = toolType;
-                toolIcon.color = isHovered ? hoveredIconColor : normalIconColor;
-                toolIcon.AccentColor = isHovered ? hoveredIconAccent : normalIconAccent;
+                if (toolIcon.gameObject.activeSelf != hasTool)
+                    toolIcon.gameObject.SetActive(hasTool);
+                if (hasTool)
+                {
+                    toolIcon.ToolType = toolType;
+                    toolIcon.color = isHovered ? hoveredIconColor : normalIconColor;
+                    toolIcon.AccentColor = isHovered ? hoveredIconAccent : normalIconAccent;
+                }
             }
 
-            if (nameLabel != null && hasTool)
+            if (nameLabel != null)
             {
-                nameLabel.text = displayName;
-                nameLabel.color = isHovered ? hoveredIconColor : normalIconColor;
+                if (nameLabel.gameObject.activeSelf != hasTool)
+                    nameLabel.gameObject.SetActive(hasTool);
+                if (hasTool)
+                {
+                    nameLabel.text = displayName;
+                    nameLabel.color = isHovered ? hoveredIconColor : normalIconColor;
+                }
             }
 
-            if (emptyDot != null && !hasTool)
+            if (emptyDot != null)
             {
-                emptyDot.color = isHovered
-                    ? new Color(0.65f, 0.68f, 0.72f, 0.85f)
-                    : new Color(0.32f, 0.35f, 0.40f, 0.55f);
+                if (emptyDot.gameObject.activeSelf != !hasTool)
+                    emptyDot.gameObject.SetActive(!hasTool);
+                if (!hasTool)
+                {
+                    emptyDot.color = isHovered
+                        ? new Color(0.65f, 0.68f, 0.72f, 0.85f)
+                        : new Color(0.32f, 0.35f, 0.40f, 0.55f);
+                }
             }
         }
     }
