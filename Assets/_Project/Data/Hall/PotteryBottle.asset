@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76518971df60dba4299528182683d55d, type: 3}
+  m_Name: PotteryBottle
+  m_EditorClassIdentifier: 
+  exhibitId: EXH-BOTTLE-001
+  displayName: "\u53E4\u8700\u9676\u74F6"
+  period: "\u4E09\u661F\u5806\u6587\u5316"
+  description: "\u4E09\u661F\u5806\u9057\u5740\u51FA\u571F\u5178\u578B\u9676\u5668\u5668\u578B\uFF0C\u5668\u8EAB\u7EBF\u6761\u53E4\u6734\u89C4\u6574\uFF0C\u5C55\u73B0\u4E86\u53E4\u8700\u5148\u6C11\u6210\u719F\u7684\u5236\u9676\u6280\u827A\u4E0E\u65E5\u5E38\u793C\u4FD7\u6587\u5316\u3002"
+  narration: {fileID: 0}

@@ -100,9 +100,9 @@ Material:
     - _DstBlend: 10
     - _DstBlendAlpha: 10
     - _EnvironmentReflections: 1
-    - _GlossMapScale: 0
+    - _GlossMapScale: 0.97
     - _Glossiness: 0.97
-    - _GlossyReflections: 0
+    - _GlossyReflections: 1
     - _Mode: 3
     - _Metallic: 0
     - _OcclusionStrength: 1
