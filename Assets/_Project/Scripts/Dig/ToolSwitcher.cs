@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace SanXingDui.Dig
@@ -138,8 +138,32 @@ namespace SanXingDui.Dig
 
         void OnSwitchPressed(InputAction.CallbackContext ctx) => Next();
 
+        /// <summary>
+        /// 停用本组件的按键监听（手柄快捷键 + 键盘 Tab）。
+        ///
+        /// 用途
+        ///   改用径向转盘选工具后，转盘和这里的快捷键会抢同一个键，
+        ///   由 RadialMenuBridge 在启动时调用一次关掉快捷键。
+        ///   只关输入，不禁用组件 —— 工具的启停和模型显隐仍由本组件负责。
+        /// </summary>
+        public void DisableHotkey()
+        {
+            _hotkeyDisabled = true;
+            _action?.Disable();
+        }
+
+        /// <summary>重新启用按键监听。</summary>
+        public void EnableHotkey()
+        {
+            _hotkeyDisabled = false;
+            _action?.Enable();
+        }
+
+        bool _hotkeyDisabled;
+
         void Update()
         {
+            if (_hotkeyDisabled) return;
             if (alsoAllowKeyboard && Input.GetKeyDown(keyboardFallbackKey)) Next();
         }
 
