@@ -21,7 +21,12 @@ namespace ArchaeologyMuseum.Editor
         const string DataRoot = Root + "/Data/Hall";
         const string MaterialRoot = Root + "/Art/Hall/Materials";
         const string ModelRoot = Root + "/Art/Hall/Models";
+        const string FloorTextureRoot = Root + "/Art/Hall/Textures/old_wooden_floor_01_4k/textures";
+        const string EnvTextureRoot = Root + "/Art/Hall/Textures/Environment";
         const string ScenePath = Root + "/Scenes/05_Hall.unity";
+
+        const float GalleryWallHeight = 5f;
+        const float GalleryWallThickness = 0.3f;
 
         const float PedestalWidth = 1.3f;
         const float PedestalHeight = 0.9f;
@@ -232,6 +237,64 @@ namespace ArchaeologyMuseum.Editor
             Debug.Log($"[Museum] Upgraded {upgradedCount} exhibit(s) for VR grab & 360° inspect rotation in {activeScene.name}.");
         }
 
+        [MenuItem("Archaeology Museum/Enclose Gallery & Apply Surface Textures")]
+        public static void EncloseGalleryAndApplyTexturesMenu()
+        {
+            EnsureFolder(Root);
+            EnsureFolder(MaterialRoot);
+
+            var activeScene = SceneManager.GetActiveScene();
+            if (!activeScene.IsValid())
+            {
+                Debug.LogWarning("[Museum] No valid active scene found.");
+                return;
+            }
+
+            CreateOrUpdateGallerySurfaceMaterials(
+                out var floorMaterial,
+                out var wallMaterial,
+                out var ceilingMaterial,
+                out var lightStripMaterial);
+
+            EncloseGalleryInScene(floorMaterial, wallMaterial, ceilingMaterial, lightStripMaterial);
+
+            EditorSceneManager.MarkSceneDirty(activeScene);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            if (!string.IsNullOrEmpty(activeScene.path))
+                EditorSceneManager.SaveScene(activeScene);
+
+            Debug.Log($"[Museum] Enclosed gallery (front wall + ceiling + light strips) and applied PBR textures to floor, walls, and ceiling in {activeScene.name}.");
+            EditorUtility.DisplayDialog(
+                "展厅封闭与贴图应用完成",
+                "已为当前场景补齐前墙、天花板、四周防穿墙碰撞体与展馆顶灯灯带，并已将 4K 古典木地板 PBR 贴图（含法线、AO 与光滑度）及墙壁/天花板纹理材质应用完成并保存场景。",
+                "确定");
+        }
+
+        [MenuItem("Archaeology Museum/Add Gallery Boundary Colliders")]
+        public static void AddGalleryBoundaryCollidersMenu()
+        {
+            var activeScene = SceneManager.GetActiveScene();
+            if (!activeScene.IsValid())
+            {
+                Debug.LogWarning("[Museum] No valid active scene found.");
+                return;
+            }
+
+            var floorBounds = GetGalleryFloorBounds();
+            EnsureGalleryBoundaryColliders(floorBounds);
+
+            EditorSceneManager.MarkSceneDirty(activeScene);
+            if (!string.IsNullOrEmpty(activeScene.path))
+                EditorSceneManager.SaveScene(activeScene);
+
+            Debug.Log($"[Museum] Added 4-sided boundary colliders and VR player boundary guard in {activeScene.name}.");
+            EditorUtility.DisplayDialog(
+                "四周碰撞体添加完成",
+                "已在展厅四周添加加厚无缝碰撞体（前后左右 4 面墙体 + VR 头部防穿墙边界保护），玩家移动、瞬移与探头均无法穿出展厅。",
+                "确定");
+        }
+
         [MenuItem("Archaeology Museum/Build Museum Scene")]
         public static void BuildMuseumScene()
         {
@@ -306,21 +369,541 @@ namespace ArchaeologyMuseum.Editor
 
         static void CreateFloorAndWalls()
         {
-            var floorMaterial = CreateMaterial("Museum Floor", new Color(0.12f, 0.15f, 0.18f));
-            var wallMaterial = CreateMaterial("Museum Wall", new Color(0.28f, 0.31f, 0.35f));
+            CreateOrUpdateGallerySurfaceMaterials(
+                out var floorMaterial,
+                out var wallMaterial,
+                out var ceilingMaterial,
+                out var lightStripMaterial);
 
             var floor = CreatePrimitive("Museum Floor", PrimitiveType.Cube, new Vector3(0f, -0.15f, 6f), new Vector3(16f, 0.3f, 16f), floorMaterial);
             floor.isStatic = true;
 
-            var backWall = CreatePrimitive("Gallery Back Wall", PrimitiveType.Cube, new Vector3(0f, 2.5f, 14f), new Vector3(16f, 5f, 0.3f), wallMaterial);
-            backWall.isStatic = true;
-            var leftWall = CreatePrimitive("Gallery Left Wall", PrimitiveType.Cube, new Vector3(-8f, 2.5f, 6f), new Vector3(0.3f, 5f, 16f), wallMaterial);
-            leftWall.isStatic = true;
-            var rightWall = CreatePrimitive("Gallery Right Wall", PrimitiveType.Cube, new Vector3(8f, 2.5f, 6f), new Vector3(0.3f, 5f, 16f), wallMaterial);
-            rightWall.isStatic = true;
+            EncloseGalleryInScene(floorMaterial, wallMaterial, ceilingMaterial, lightStripMaterial);
 
             var entryMarker = CreatePrimitive("Gallery Entry Marker", PrimitiveType.Cube, new Vector3(0f, 0.01f, 1.2f), new Vector3(4f, 0.03f, 0.08f), CreateMaterial("Entry Marker", new Color(0.8f, 0.54f, 0.18f)));
             entryMarker.isStatic = true;
+        }
+
+        static void EncloseGalleryInScene(
+            Material floorMaterial,
+            Material wallMaterial,
+            Material ceilingMaterial,
+            Material lightStripMaterial)
+        {
+            var floor = GameObject.Find("Museum Floor");
+            if (floor == null)
+            {
+                floor = CreatePrimitive("Museum Floor", PrimitiveType.Cube, new Vector3(0f, -0.15f, 6f), new Vector3(16f, 0.3f, 16f), floorMaterial);
+                floor.isStatic = true;
+            }
+            else
+            {
+                AssignSharedMaterial(floor, floorMaterial);
+            }
+
+            var floorBounds = new Bounds(new Vector3(0f, -0.15f, 6f), new Vector3(16f, 0.3f, 16f));
+            var floorRenderer = floor.GetComponent<Renderer>();
+            if (floorRenderer != null)
+                floorBounds = floorRenderer.bounds;
+
+            var floorTopY = floorBounds.max.y;
+            var centerX = floorBounds.center.x;
+            var centerZ = floorBounds.center.z;
+            var sizeX = floorBounds.size.x;
+            var sizeZ = floorBounds.size.z;
+            var wallCenterY = floorTopY + GalleryWallHeight * 0.5f;
+
+            CreateOrUpdateSurfaceBox(
+                "Gallery Back Wall",
+                new Vector3(centerX, wallCenterY, floorBounds.max.z),
+                new Vector3(sizeX + GalleryWallThickness, GalleryWallHeight, GalleryWallThickness),
+                wallMaterial,
+                castShadows: true);
+
+            CreateOrUpdateSurfaceBox(
+                "Gallery Front Wall",
+                new Vector3(centerX, wallCenterY, floorBounds.min.z),
+                new Vector3(sizeX + GalleryWallThickness, GalleryWallHeight, GalleryWallThickness),
+                wallMaterial,
+                castShadows: true);
+
+            CreateOrUpdateSurfaceBox(
+                "Gallery Left Wall",
+                new Vector3(floorBounds.min.x, wallCenterY, centerZ),
+                new Vector3(GalleryWallThickness, GalleryWallHeight, sizeZ + GalleryWallThickness),
+                wallMaterial,
+                castShadows: true);
+
+            CreateOrUpdateSurfaceBox(
+                "Gallery Right Wall",
+                new Vector3(floorBounds.max.x, wallCenterY, centerZ),
+                new Vector3(GalleryWallThickness, GalleryWallHeight, sizeZ + GalleryWallThickness),
+                wallMaterial,
+                castShadows: true);
+
+            // Ceiling closes the gallery from above; disable shadow casting so directional light still illuminates exhibits cleanly
+            CreateOrUpdateSurfaceBox(
+                "Gallery Ceiling",
+                new Vector3(centerX, floorTopY + GalleryWallHeight + GalleryWallThickness * 0.5f, centerZ),
+                new Vector3(sizeX + GalleryWallThickness * 2f, GalleryWallThickness, sizeZ + GalleryWallThickness * 2f),
+                ceilingMaterial,
+                castShadows: false);
+
+            // Subtle architectural ceiling light strips above front & back exhibit rows
+            var stripWidth = Mathf.Max(4f, sizeX - 5.5f);
+            var stripY = floorTopY + GalleryWallHeight - 0.04f;
+            var frontZ = Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.39f);
+            var backZ = Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.69f);
+
+            CreateOrUpdateSurfaceBox(
+                "Gallery Ceiling Light Strip Front",
+                new Vector3(centerX, stripY, frontZ),
+                new Vector3(stripWidth, 0.06f, 0.18f),
+                lightStripMaterial,
+                castShadows: false,
+                removeCollider: true);
+
+            CreateOrUpdateSurfaceBox(
+                "Gallery Ceiling Light Strip Back",
+                new Vector3(centerX, stripY, backZ),
+                new Vector3(stripWidth, 0.06f, 0.18f),
+                lightStripMaterial,
+                castShadows: false,
+                removeCollider: true);
+
+            EnsureGalleryBoundaryColliders(floorBounds);
+        }
+
+        static Bounds GetGalleryFloorBounds()
+        {
+            var floorBounds = new Bounds(new Vector3(0f, -0.15f, 6f), new Vector3(16f, 0.3f, 16f));
+            var floor = GameObject.Find("Museum Floor");
+            if (floor != null)
+            {
+                var floorRenderer = floor.GetComponent<Renderer>();
+                if (floorRenderer != null)
+                    floorBounds = floorRenderer.bounds;
+            }
+            return floorBounds;
+        }
+
+        static void EnsureGalleryBoundaryColliders(Bounds floorBounds)
+        {
+            const string boundaryRootName = "Gallery Boundary Colliders";
+            var existing = GameObject.Find(boundaryRootName);
+            if (existing != null)
+                Object.DestroyImmediate(existing);
+
+            var floorTopY = floorBounds.max.y;
+            var centerX = floorBounds.center.x;
+            var centerZ = floorBounds.center.z;
+            var innerWidth = Mathf.Max(2f, floorBounds.size.x - GalleryWallThickness);
+            var innerDepth = Mathf.Max(2f, floorBounds.size.z - GalleryWallThickness);
+
+            var boundaryHeight = GalleryWallHeight + 1.5f;
+            var boundaryThickness = 1.0f;
+            var centerY = floorTopY + boundaryHeight * 0.5f;
+
+            var root = new GameObject(boundaryRootName);
+            root.transform.SetPositionAndRotation(new Vector3(centerX, floorTopY, centerZ), Quaternion.identity);
+            root.isStatic = true;
+
+            var halfInnerW = innerWidth * 0.5f;
+            var halfInnerD = innerDepth * 0.5f;
+            var spanX = innerWidth + boundaryThickness * 2f;
+            var spanZ = innerDepth + boundaryThickness * 2f;
+
+            CreateBoundaryCollider(
+                "Boundary Back",
+                root.transform,
+                new Vector3(centerX, centerY, centerZ + halfInnerD + boundaryThickness * 0.5f),
+                new Vector3(spanX, boundaryHeight, boundaryThickness));
+
+            CreateBoundaryCollider(
+                "Boundary Front",
+                root.transform,
+                new Vector3(centerX, centerY, centerZ - halfInnerD - boundaryThickness * 0.5f),
+                new Vector3(spanX, boundaryHeight, boundaryThickness));
+
+            CreateBoundaryCollider(
+                "Boundary Left",
+                root.transform,
+                new Vector3(centerX - halfInnerW - boundaryThickness * 0.5f, centerY, centerZ),
+                new Vector3(boundaryThickness, boundaryHeight, spanZ));
+
+            CreateBoundaryCollider(
+                "Boundary Right",
+                root.transform,
+                new Vector3(centerX + halfInnerW + boundaryThickness * 0.5f, centerY, centerZ),
+                new Vector3(boundaryThickness, boundaryHeight, spanZ));
+
+            // Ensure existing visible wall meshes also have solid non-trigger BoxColliders
+            var wallNames = new[] { "Gallery Back Wall", "Gallery Front Wall", "Gallery Left Wall", "Gallery Right Wall" };
+            foreach (var wallName in wallNames)
+            {
+                var wall = GameObject.Find(wallName);
+                if (wall == null)
+                    continue;
+                var col = wall.GetComponent<BoxCollider>();
+                if (col == null)
+                    col = wall.AddComponent<BoxCollider>();
+                col.enabled = true;
+                col.isTrigger = false;
+                EditorUtility.SetDirty(col);
+            }
+
+            var playerBoundary = root.AddComponent<MuseumPlayerBoundary>();
+            playerBoundary.Configure(
+                new Vector3(centerX, floorTopY + GalleryWallHeight * 0.5f, centerZ),
+                new Vector3(innerWidth, GalleryWallHeight, innerDepth),
+                padding: 0.35f);
+
+            EditorUtility.SetDirty(playerBoundary);
+            EditorUtility.SetDirty(root);
+        }
+
+        static void CreateBoundaryCollider(string colliderName, Transform parent, Vector3 worldPosition, Vector3 size)
+        {
+            var obj = new GameObject(colliderName);
+            obj.transform.SetParent(parent, true);
+            obj.transform.SetPositionAndRotation(worldPosition, Quaternion.identity);
+            obj.isStatic = true;
+
+            var box = obj.AddComponent<BoxCollider>();
+            box.center = Vector3.zero;
+            box.size = size;
+            box.isTrigger = false;
+            EditorUtility.SetDirty(box);
+        }
+
+        static GameObject CreateOrUpdateSurfaceBox(
+            string objectName,
+            Vector3 position,
+            Vector3 scale,
+            Material material,
+            bool castShadows,
+            bool removeCollider = false)
+        {
+            var instance = GameObject.Find(objectName);
+            if (instance == null)
+            {
+                instance = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                instance.name = objectName;
+            }
+
+            instance.transform.SetPositionAndRotation(position, Quaternion.identity);
+            instance.transform.localScale = scale;
+            instance.isStatic = true;
+
+            var renderer = instance.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                renderer.sharedMaterial = material;
+                renderer.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                EditorUtility.SetDirty(renderer);
+            }
+
+            if (removeCollider)
+            {
+                var col = instance.GetComponent<Collider>();
+                if (col != null)
+                    Object.DestroyImmediate(col);
+            }
+
+            EditorUtility.SetDirty(instance);
+            return instance;
+        }
+
+        static void AssignSharedMaterial(GameObject target, Material material)
+        {
+            if (target == null || material == null)
+                return;
+
+            var renderer = target.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                renderer.sharedMaterial = material;
+                EditorUtility.SetDirty(renderer);
+            }
+        }
+
+        static void CreateOrUpdateGallerySurfaceMaterials(
+            out Material floorMaterial,
+            out Material wallMaterial,
+            out Material ceilingMaterial,
+            out Material lightStripMaterial)
+        {
+            // 1. Floor material using user's imported 4K old wooden floor PBR texture set
+            var floorDiffPath = FloorTextureRoot + "/old_wooden_floor_01_diff_4k.jpg";
+            var floorNormPath = FloorTextureRoot + "/old_wooden_floor_01_nor_gl_4k.png";
+            var floorAoPath = FloorTextureRoot + "/old_wooden_floor_01_ao_4k.jpg";
+            var floorRoughPath = FloorTextureRoot + "/old_wooden_floor_01_rough_4k.jpg";
+            var floorSmoothPath = FloorTextureRoot + "/old_wooden_floor_01_MetallicSmoothness.png";
+
+            ConfigureSurfaceTexture(floorDiffPath, isNormal: false, isLinear: false, maxSize: 2048);
+            ConfigureSurfaceTexture(floorNormPath, isNormal: true, isLinear: true, maxSize: 2048);
+            ConfigureSurfaceTexture(floorAoPath, isNormal: false, isLinear: true, maxSize: 2048);
+
+            Texture2D floorSmoothTex = null;
+            if (File.Exists(Path.GetFullPath(floorRoughPath)))
+            {
+                if (GenerateSmoothnessFromRoughness(floorRoughPath, floorSmoothPath))
+                {
+                    AssetDatabase.ImportAsset(floorSmoothPath, ImportAssetOptions.ForceUpdate);
+                    ConfigureSurfaceTexture(floorSmoothPath, isNormal: false, isLinear: true, maxSize: 2048, alphaIsTransparency: false);
+                    floorSmoothTex = AssetDatabase.LoadAssetAtPath<Texture2D>(floorSmoothPath);
+                }
+            }
+
+            floorMaterial = CreateOrUpdateTexturedSurfaceMaterial(
+                "Museum Floor",
+                AssetDatabase.LoadAssetAtPath<Texture2D>(floorDiffPath),
+                AssetDatabase.LoadAssetAtPath<Texture2D>(floorNormPath),
+                AssetDatabase.LoadAssetAtPath<Texture2D>(floorAoPath),
+                floorSmoothTex,
+                Color.white,
+                new Vector2(6f, 6f),
+                bumpScale: 1.0f,
+                smoothness: floorSmoothTex != null ? 0.85f : 0.35f,
+                occlusionStrength: 0.85f);
+
+            // 2. Wall material using subtle warm stone/plaster texture
+            var wallAlbedoPath = EnvTextureRoot + "/Concrete_Albedo.tif";
+            var wallNormPath = EnvTextureRoot + "/wall_Normal_OpenGL.png";
+            ConfigureSurfaceTexture(wallNormPath, isNormal: true, isLinear: true, maxSize: 2048);
+
+            wallMaterial = CreateOrUpdateTexturedSurfaceMaterial(
+                "Museum Wall",
+                AssetDatabase.LoadAssetAtPath<Texture2D>(wallAlbedoPath),
+                AssetDatabase.LoadAssetAtPath<Texture2D>(wallNormPath),
+                null,
+                null,
+                new Color(0.58f, 0.56f, 0.52f, 1f),
+                new Vector2(4f, 1.5f),
+                bumpScale: 0.7f,
+                smoothness: 0.25f,
+                occlusionStrength: 1f);
+
+            // 3. Ceiling material using architectural matte plaster/concrete texture
+            var ceilingNormPath = EnvTextureRoot + "/wall2_Normal_OpenGL.png";
+            ConfigureSurfaceTexture(ceilingNormPath, isNormal: true, isLinear: true, maxSize: 2048);
+
+            ceilingMaterial = CreateOrUpdateTexturedSurfaceMaterial(
+                "Museum Ceiling",
+                AssetDatabase.LoadAssetAtPath<Texture2D>(wallAlbedoPath),
+                AssetDatabase.LoadAssetAtPath<Texture2D>(ceilingNormPath),
+                null,
+                null,
+                new Color(0.32f, 0.34f, 0.38f, 1f),
+                new Vector2(5f, 5f),
+                bumpScale: 0.6f,
+                smoothness: 0.22f,
+                occlusionStrength: 1f);
+
+            // 4. Ceiling light strip emissive material
+            lightStripMaterial = CreateMaterial("Museum Ceiling LightStrip", new Color(0.98f, 0.95f, 0.88f, 1f));
+            lightStripMaterial.SetColor("_BaseColor", new Color(0.98f, 0.95f, 0.88f, 1f));
+            lightStripMaterial.EnableKeyword("_EMISSION");
+            lightStripMaterial.SetColor("_EmissionColor", new Color(1.45f, 1.36f, 1.2f, 1f));
+            EditorUtility.SetDirty(lightStripMaterial);
+        }
+
+        static Material CreateOrUpdateTexturedSurfaceMaterial(
+            string materialName,
+            Texture2D albedoTex,
+            Texture2D normalTex,
+            Texture2D aoTex,
+            Texture2D metallicSmoothnessTex,
+            Color tint,
+            Vector2 tiling,
+            float bumpScale,
+            float smoothness,
+            float occlusionStrength)
+        {
+            var assetPath = MaterialRoot + "/" + materialName.Replace(" ", "_") + ".mat";
+            var urpShader = Shader.Find("Universal Render Pipeline/Lit");
+            var isUrp = urpShader != null && GraphicsSettings.currentRenderPipeline != null;
+            var targetShader = isUrp ? urpShader : Shader.Find("Standard");
+
+            var material = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
+            if (material == null)
+            {
+                material = new Material(targetShader);
+                AssetDatabase.CreateAsset(material, assetPath);
+            }
+            else if (material.shader != targetShader)
+            {
+                material.shader = targetShader;
+            }
+
+            if (isUrp)
+            {
+                material.SetFloat("_Surface", 0f);
+                material.SetColor("_BaseColor", tint);
+                material.SetTexture("_BaseMap", albedoTex);
+                material.SetTextureScale("_BaseMap", tiling);
+                material.SetTextureOffset("_BaseMap", Vector2.zero);
+
+                if (normalTex != null)
+                {
+                    material.SetTexture("_BumpMap", normalTex);
+                    material.SetTextureScale("_BumpMap", tiling);
+                    material.SetFloat("_BumpScale", bumpScale);
+                    material.EnableKeyword("_NORMALMAP");
+                }
+                else
+                {
+                    material.SetTexture("_BumpMap", null);
+                    material.DisableKeyword("_NORMALMAP");
+                }
+
+                if (aoTex != null)
+                {
+                    material.SetTexture("_OcclusionMap", aoTex);
+                    material.SetTextureScale("_OcclusionMap", tiling);
+                    material.SetFloat("_OcclusionStrength", occlusionStrength);
+                    material.EnableKeyword("_OCCLUSIONMAP");
+                }
+                else
+                {
+                    material.SetTexture("_OcclusionMap", null);
+                    material.DisableKeyword("_OCCLUSIONMAP");
+                }
+
+                if (metallicSmoothnessTex != null)
+                {
+                    material.SetTexture("_MetallicGlossMap", metallicSmoothnessTex);
+                    material.SetTextureScale("_MetallicGlossMap", tiling);
+                    material.SetFloat("_Metallic", 0f);
+                    material.SetFloat("_Smoothness", smoothness);
+                    material.SetFloat("_SmoothnessTextureChannel", 0f);
+                    material.EnableKeyword("_METALLICSPECGLOSSMAP");
+                }
+                else
+                {
+                    material.SetTexture("_MetallicGlossMap", null);
+                    material.SetFloat("_Metallic", 0f);
+                    material.SetFloat("_Smoothness", smoothness);
+                    material.DisableKeyword("_METALLICSPECGLOSSMAP");
+                }
+            }
+            else
+            {
+                material.SetColor("_Color", tint);
+                material.SetTexture("_MainTex", albedoTex);
+                material.SetTextureScale("_MainTex", tiling);
+                if (normalTex != null)
+                {
+                    material.SetTexture("_BumpMap", normalTex);
+                    material.SetFloat("_BumpScale", bumpScale);
+                    material.EnableKeyword("_NORMALMAP");
+                }
+                if (aoTex != null)
+                {
+                    material.SetTexture("_OcclusionMap", aoTex);
+                    material.SetFloat("_OcclusionStrength", occlusionStrength);
+                }
+                if (metallicSmoothnessTex != null)
+                {
+                    material.SetTexture("_MetallicGlossMap", metallicSmoothnessTex);
+                    material.SetFloat("_GlossMapScale", smoothness);
+                    material.EnableKeyword("_METALLICGLOSSMAP");
+                }
+                else
+                {
+                    material.SetFloat("_Glossiness", smoothness);
+                }
+            }
+
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        static void ConfigureSurfaceTexture(string assetPath, bool isNormal, bool isLinear, int maxSize, bool alphaIsTransparency = true)
+        {
+            var texImporter = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (texImporter == null)
+                return;
+
+            var changed = false;
+            var desiredType = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (texImporter.textureType != desiredType)
+            {
+                texImporter.textureType = desiredType;
+                changed = true;
+            }
+
+            if (texImporter.sRGBTexture != !isLinear)
+            {
+                texImporter.sRGBTexture = !isLinear;
+                changed = true;
+            }
+
+            if (texImporter.wrapMode != TextureWrapMode.Repeat)
+            {
+                texImporter.wrapMode = TextureWrapMode.Repeat;
+                changed = true;
+            }
+
+            if (!isNormal && texImporter.alphaIsTransparency != alphaIsTransparency)
+            {
+                texImporter.alphaIsTransparency = alphaIsTransparency;
+                changed = true;
+            }
+
+            if (texImporter.maxTextureSize > maxSize)
+            {
+                texImporter.maxTextureSize = maxSize;
+                changed = true;
+            }
+
+            if (changed)
+                texImporter.SaveAndReimport();
+        }
+
+        static bool GenerateSmoothnessFromRoughness(string roughnessAssetPath, string outputAssetPath)
+        {
+            var fullRoughPath = Path.GetFullPath(roughnessAssetPath);
+            if (!File.Exists(fullRoughPath))
+                return false;
+
+            Texture2D roughTex = null;
+            Texture2D outTex = null;
+            try
+            {
+                var bytes = File.ReadAllBytes(fullRoughPath);
+                roughTex = new Texture2D(2, 2, TextureFormat.RGBA32, mipChain: false, linear: true);
+                if (!roughTex.LoadImage(bytes, markNonReadable: false))
+                    return false;
+
+                var w = roughTex.width;
+                var h = roughTex.height;
+                var srcPixels = roughTex.GetPixels32();
+                var dstPixels = new Color32[srcPixels.Length];
+
+                for (var i = 0; i < srcPixels.Length; i++)
+                {
+                    var smooth = (byte)(255 - srcPixels[i].r);
+                    dstPixels[i] = new Color32(0, 0, 0, smooth);
+                }
+
+                outTex = new Texture2D(w, h, TextureFormat.RGBA32, mipChain: false, linear: true);
+                outTex.SetPixels32(dstPixels);
+                outTex.Apply(false, false);
+
+                File.WriteAllBytes(Path.GetFullPath(outputAssetPath), outTex.EncodeToPNG());
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[Museum] Failed to convert roughness map to smoothness map: {ex.Message}");
+                return false;
+            }
+            finally
+            {
+                if (roughTex != null) Object.DestroyImmediate(roughTex);
+                if (outTex != null) Object.DestroyImmediate(outTex);
+            }
         }
 
         static void CreateXROrigin()
