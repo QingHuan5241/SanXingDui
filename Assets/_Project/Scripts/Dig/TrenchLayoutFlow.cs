@@ -466,29 +466,43 @@ namespace SanXingDui.Dig
         }
 
         /// <summary>
-        /// 布方阶段每帧压制挖掘工具的显隐。
+        /// 布方阶段的工具显隐协调。
         ///
-        /// 为什么要每帧压
-        ///   ToolSwitcher 在 Awake 里会调 Apply()，把「当前工具」（铲子）重新激活，
-        ///   这会盖掉布方流程做的隐藏，结果就是铲杆穿过罗盘。
-        ///   两边都在管同一批物体，靠执行顺序博弈很容易出错，
-        ///   这里在布方阶段每帧强制关掉，布方完成后不再干预。
-        ///   代价只是 4 个对象的状态比较，可以忽略。
+        /// 为什么不能每帧强制关
+        ///   ToolSwitcher 现在负责「选中哪个工具就显示哪个」，
+        ///   如果这里每帧把所有挖掘工具关掉，玩家在布方阶段选了铲子也看不到。
+        ///   两边同时管同一批物体就必然打架，所以这里改成：
+        ///   只处理「罗盘阶段以外」的情况，罗盘阶段完全交给 ToolSwitcher。
+        ///
+        /// 原来的问题是铲杆穿过罗盘，
+        /// 解法放在 ToolSwitcher 里：选中罗盘时把挖掘工具全藏起来，
+        /// 选中挖掘工具时把罗盘藏起来，两者永远不同时出现。
         /// </summary>
         void LateUpdate()
         {
+            // 布方完成后不再干预，挖掘阶段完全交给 ToolSwitcher
             if (_phase == Phase.Completed) return;
-            if (digToolVisuals == null) return;
 
-            foreach (var t in digToolVisuals)
+            // 打桩 / 拉绳阶段：不允许任何工具出现在手上，
+            // 罗盘除外（可能要再看一次方向）。这一段保留强制关闭。
+            if (_phase == Phase.Staking || _phase == Phase.Roping)
             {
-                if (t == null) continue;
-                if (t.gameObject.activeSelf) t.gameObject.SetActive(false);
+                if (digToolVisuals == null) return;
+                foreach (var t in digToolVisuals)
+                {
+                    if (t == null) continue;
+                    if (t.gameObject.activeSelf) t.gameObject.SetActive(false);
+                }
+                return;
             }
 
-            // 罗盘阶段要保证罗盘本身是可见的
-            if (_phase == Phase.Compass && compassTool != null && !compassTool.gameObject.activeSelf)
-                compassTool.gameObject.SetActive(true);
+            // 罗盘阶段（以及 Idle）：完全不干预工具的显隐，
+            // 全部交给 ToolSwitcher 按玩家选中的工具决定。
+            //
+            // 这里原来有一句「罗盘阶段强制打开罗盘物体」，
+            // 会和 ToolSwitcher 的互斥逻辑打架（选铲子时罗盘又被强行打开），
+            // 所以去掉。CompassTool 组件本身始终保持 enabled，
+            // 磁针照常转，不依赖物体显隐。
         }
 
         static void SetActiveSafe(Transform t, bool active)

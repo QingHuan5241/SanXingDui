@@ -86,6 +86,15 @@ namespace SanXingDui.Dig
         /// <summary>罗盘是否正在被注视（供 UI 提示用）。</summary>
         public bool IsInView => _viewTimer > 0f;
 
+        /// <summary>
+        /// 现在允许确认正北吗。
+        ///
+        /// 由 ToolSwitcher 在切换工具时设置：选中罗盘为 true，否则 false。
+        /// 只影响「扣扳机确认」这一步，不影响磁针旋转 ——
+        /// 磁针任何时候都要正常指向正北。
+        /// </summary>
+        [System.NonSerialized] public bool canConfirm = true;
+
         void Awake()
         {
             if (modelRoot == null) BuildProceduralModel();
@@ -209,6 +218,15 @@ namespace SanXingDui.Dig
         void HandleConfirmInput()
         {
             if (_done) return;
+
+            // 必须手里拿着罗盘才能确认正北。
+            // 由 ToolSwitcher 在切换工具时设置 canConfirm：
+            // 选中罗盘为 true，选其他工具为 false。
+            //
+            // 注意只在这里拦，不动 UpdateNeedle —
+            // 磁针要一直转，这样玩家不选罗盘也能看到方向。
+            if (!canConfirm) return;
+
             if (_viewTimer < minViewTime) return;
 
             // 扳机确认

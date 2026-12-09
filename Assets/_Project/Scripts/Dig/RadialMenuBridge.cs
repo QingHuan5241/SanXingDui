@@ -38,10 +38,6 @@ namespace SanXingDui.Dig
         [Tooltip("启动时关闭 ToolSwitcher 自己的按键监听，避免和转盘抢同一个键")]
         public bool disableSwitcherInput = true;
 
-        [Tooltip("指南针槽位被选中时怎么处理。\n" +
-                 "罗盘是布方流程第①步的专用工具，这里不接管，保持当前工具不变。")]
-        public bool ignoreCompassSlot = true;
-
         [Header("调试")]
         public bool logSwitch = true;
 
@@ -66,6 +62,7 @@ namespace SanXingDui.Dig
             if (radialMenu != null)
             {
                 radialMenu.OnToolChanged += HandleToolChanged;
+                radialMenu.OnEmptySlotSelected += SelectEmptySlot;
             }
             else if (logSwitch)
             {
@@ -92,7 +89,11 @@ namespace SanXingDui.Dig
 
         void OnDestroy()
         {
-            if (radialMenu != null) radialMenu.OnToolChanged -= HandleToolChanged;
+            if (radialMenu != null)
+            {
+                radialMenu.OnToolChanged -= HandleToolChanged;
+                radialMenu.OnEmptySlotSelected -= SelectEmptySlot;
+            }
         }
 
         void SyncMenuToCurrentTool()
@@ -132,13 +133,20 @@ namespace SanXingDui.Dig
                     break;
 
                 case ArchaeologyToolType.Compass:
-                    // 罗盘归布方流程管，这里不动当前工具。
-                    if (!ignoreCompassSlot)
-                        Select(ToolSwitcher.Tool.Shovel, "铲子（指南针槽位回退）");
-                    else if (logSwitch)
-                        Debug.Log("[转盘] 选中指南针，保持当前工具不变");
+                    // 罗盘现在是可选工具：选中后手里只有罗盘，
+                    // 铲子和刷子全部停用，所以不会拿来挖土。
+                    Select(ToolSwitcher.Tool.Compass, "罗盘");
                     break;
             }
+        }
+
+        /// <summary>
+        /// 转盘里选了空槽位（没配工具的那个扇区）时调用。
+        /// 空槽位 = 空手：手里什么都不拿。
+        /// </summary>
+        public void SelectEmptySlot()
+        {
+            Select(ToolSwitcher.Tool.None, "空手");
         }
 
         void Select(ToolSwitcher.Tool tool, string label)
@@ -155,7 +163,8 @@ namespace SanXingDui.Dig
                 case ToolSwitcher.Tool.Shovel: return ArchaeologyToolType.LuoyangShovel;
                 case ToolSwitcher.Tool.HandShovel: return ArchaeologyToolType.Trowel;
                 case ToolSwitcher.Tool.Brush: return ArchaeologyToolType.Brush;
-                default: return null;
+                case ToolSwitcher.Tool.Compass: return ArchaeologyToolType.Compass;
+                default: return null;   // 空手没有对应扇区，转盘保持原状
             }
         }
     }

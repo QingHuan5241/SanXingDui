@@ -20,7 +20,14 @@ namespace SanXingDui.Dig
     /// </summary>
     public class ToolSwitcher : MonoBehaviour
     {
-        public enum Tool { Shovel, HandShovel, Brush }
+        public enum Tool
+        {
+            Shovel,       // 大铲，挖土
+            HandShovel,   // 手铲，精细清理
+            Brush,        // 刷子，清浮土
+            Compass,      // 罗盘，只用来确认正北，不参与挖掘
+            None          // 空手：不拿任何工具
+        }
 
         [Header("要切换的组件")]
         public ShovelBlade shovel;
@@ -30,6 +37,9 @@ namespace SanXingDui.Dig
 
         public BrushTool brush;
 
+        [Tooltip("罗盘。选中它时手里只有罗盘，铲子和刷子全部停用。")]
+        public CompassTool compass;
+
         [Header("铲子的视觉模型")]
         public Transform[] shovelVisuals;
 
@@ -38,6 +48,9 @@ namespace SanXingDui.Dig
 
         [Header("刷子的视觉模型")]
         public Transform[] brushVisuals;
+
+        [Tooltip("罗盘的视觉模型（通常是 CompassTool 物体本身）")]
+        public Transform[] compassVisuals;
 
         [Header("当前工具")]
         public Tool current = Tool.Shovel;
@@ -167,13 +180,15 @@ namespace SanXingDui.Dig
             if (alsoAllowKeyboard && Input.GetKeyDown(keyboardFallbackKey)) Next();
         }
 
-        /// <summary>按 铲子 -> 手铲 -> 刷子 -> 铲子 循环。</summary>
+        /// <summary>按 铲子 -> 手铲 -> 刷子 -> 罗盘 -> 空手 -> 铲子 循环。</summary>
         public void Next()
         {
             switch (current)
             {
                 case Tool.Shovel: current = Tool.HandShovel; break;
                 case Tool.HandShovel: current = Tool.Brush; break;
+                case Tool.Brush: current = Tool.Compass; break;
+                case Tool.Compass: current = Tool.None; break;
                 default: current = Tool.Shovel; break;
             }
             Apply();
@@ -186,6 +201,18 @@ namespace SanXingDui.Dig
             Apply();
         }
 
+        /// <summary>
+        /// 布方阶段锁定：只允许手里拿罗盘或空手。
+        ///
+        /// 打桩、拉绳期间不允许掏挖掘工具，但罗盘可以随时拿出来看，
+        /// 所以这里把当前工具收拢到允许的范围内，而不是简单禁用组件。
+        /// </summary>
+        public void ForceCompassOrEmpty()
+        {
+            if (current == Tool.Compass || current == Tool.None) return;
+            SetTool(Tool.None);
+        }
+
         bool _applied;
 
         void Apply()
@@ -195,18 +222,49 @@ namespace SanXingDui.Dig
             bool shovelOn = current == Tool.Shovel;
             bool handOn = current == Tool.HandShovel;
             bool brushOn = current == Tool.Brush;
+            bool compassOn = current == Tool.Compass;
 
+            // 挖掘类工具：只有选中的那个启用。
+            // 选罗盘或空手时三个全部禁用 —— 罗盘不能挖土，
+            // 空手自然也不能有任何挖掘行为。
             if (shovel != null) shovel.enabled = shovelOn;
             if (handShovel != null) handShovel.enabled = handOn;
             if (brush != null) brush.enabled = brushOn;
+
+            // 罗盘组件始终保持启用，磁针才能一直跟着世界正北转。
+            // 能不能「确认正北」由 canConfirm 单独控制，
+            // 不要把 enabled 和选中状态绑在一起 ——
+            // 那样没选罗盘时整个组件停摆，磁针就不转了。
+            if (compass != null)
+            {
+                compass.enabled = true;
+                compass.canConfirm = compassOn;
+            }
 
             SetGroupActive(shovelVisuals, shovelOn);
             SetGroupActive(handShovelVisuals, handOn);
             SetGroupActive(brushVisuals, brushOn);
 
+            // 罗盘模型跟随选中状态显隐：
+            //   选罗盘 -> 只看到罗盘
+            //   选其他 -> 罗盘藏起来，看到的是铲子 / 手铲 / 刷子
+            //
+            // 必须互斥：两者同时出现在手上时，铲杆会穿过罗盘盘面。
+            //
+            // 注意关的是罗盘的「模型子物体」（modelRoot），不是 CompassTool 本体。
+            // 本体一旦被 SetActive(false)，组件就停止运行，磁针不再更新。
+            // 关模型则不影响组件，磁针始终跟着世界正北转，重新选中罗盘时立刻是正确方向。
+            SetGroupActive(GetCompassModelVisuals(), compassOn);
+
             if (logSwitch)
                 Debug.Log($"[ToolSwitcher] 当前工具 = {NameOf(current)}");
         }
+
+        /// <summary>当前手里拿的是不是罗盘。</summary>
+        public bool IsHoldingCompass => current == Tool.Compass;
+
+        /// <summary>是不是空手。</summary>
+        public bool IsEmptyHanded => current == Tool.None;
 
         static string NameOf(Tool t)
         {
@@ -214,9 +272,32 @@ namespace SanXingDui.Dig
             {
                 case Tool.Shovel: return "铲子";
                 case Tool.HandShovel: return "手铲";
-                default: return "刷子";
+                case Tool.Brush: return "刷子";
+                case Tool.Compass: return "罗盘";
+                default: return "空手";
             }
         }
+
+        /// <summary>
+        /// 罗盘要切显隐的那个物体：优先用 CompassTool 的 modelRoot（模型子物体）。
+        ///
+        /// 为什么不用 compassVisuals 里配的 CompassTool 本体
+        ///   本体是挂 CompassTool 组件的物体。把它 SetActive(false) 会让组件停止运行，
+        ///   磁针就不转了。关它的模型子物体则不影响组件，
+        ///   磁针一直在后台跟着世界正北更新，重新拿出来时方向就是对的。
+        /// </summary>
+        Transform[] GetCompassModelVisuals()
+        {
+            if (compass != null && compass.modelRoot != null)
+                _compassModelCache = new[] { compass.modelRoot };
+
+            if (_compassModelCache != null) return _compassModelCache;
+
+            // 兜底：用面板上配的（可能是本体，但至少不会完全不显示）
+            return compassVisuals;
+        }
+
+        Transform[] _compassModelCache;
 
         void SetGroupActive(Transform[] group, bool active)
         {

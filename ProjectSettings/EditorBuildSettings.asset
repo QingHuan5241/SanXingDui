@@ -9,8 +9,8 @@ EditorBuildSettings:
     path: Assets/Scenes/SampleScene.scene
     guid: 9fc0d4010bbf28b4594072e72b8655ab
   - enabled: 1
-    path: Assets/Scenes/05_Hall.unity
-    guid: 74a4337bfd941c14dacb106bc8e25c31
+    path: Assets/_Project/Scenes/05_Hall.unity
+    guid: W3MdtiP8US5O6WHiKvlAtmrMi13Qr4r419wHvu/FA6jgDvyGUKYVneg=
   m_BuildProfiles: []
   m_configObjects:
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: c9151c628e926684c89f345546fd2665, type: 2}

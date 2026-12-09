@@ -76,7 +76,15 @@ namespace Archaeology.Toolbelt
         [SerializeField, Range(6f, 30f)] float openAnimSpeed = 18f;
         [SerializeField, Range(0.5f, 4f)] float toastDuration = 1.8f;
 
+        [Header("空槽位")]
+        [Tooltip("选中空槽位时，把它当作「空手」（收起当前工具）并发出 OnEmptySlotSelected。\n" +
+                 "关闭时保持原行为：点空槽什么都不发生。")]
+        [SerializeField] bool allowEmptySlotAsNone = true;
+
         public event Action<ArchaeologyToolType> OnToolChanged;
+
+        /// <summary>选中了空槽位（hasTool = false 的扇区）。</summary>
+        public event Action OnEmptySlotSelected;
 
         public ArchaeologyToolType CurrentTool { get; private set; }
         public bool IsWheelOpen { get; private set; }
@@ -260,6 +268,15 @@ namespace Archaeology.Toolbelt
                     SendHaptic(0.35f, 0.05f);
                     if (changed)
                         OnToolChanged?.Invoke(CurrentTool);
+                }
+                else if (targetSlot != null && !targetSlot.HasTool && allowEmptySlotAsNone)
+                {
+                    // 空槽位 = 空手。
+                    // 原逻辑会直接忽略空槽，这里补一条事件通知，
+                    // 让外部能把手里的工具收起来。
+                    ShowToast("已收起工具");
+                    SendHaptic(0.35f, 0.05f);
+                    OnEmptySlotSelected?.Invoke();
                 }
             }
 
