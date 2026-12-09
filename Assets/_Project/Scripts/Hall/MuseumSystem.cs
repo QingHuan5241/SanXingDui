@@ -31,7 +31,7 @@ namespace ArchaeologyMuseum
                 visitLogger = GetComponent<MuseumVisitLogger>() ?? gameObject.AddComponent<MuseumVisitLogger>();
             if (narrationSource == null)
             {
-                narrationSource = gameObject.AddComponent<AudioSource>();
+                narrationSource = GetComponent<AudioSource>() ?? gameObject.AddComponent<AudioSource>();
                 narrationSource.playOnAwake = false;
                 narrationSource.spatialBlend = 0f;
             }
