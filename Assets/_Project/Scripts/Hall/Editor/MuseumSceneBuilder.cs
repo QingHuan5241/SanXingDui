@@ -25,15 +25,15 @@ namespace ArchaeologyMuseum.Editor
         const string EnvTextureRoot = Root + "/Art/Hall/Textures/Environment";
         const string ScenePath = Root + "/Scenes/05_Hall.unity";
 
-        const float GalleryWallHeight = 5f;
+        const float GalleryWallHeight = 7.5f;
         const float GalleryWallThickness = 0.3f;
+        const float GalleryWidth = 22f;
+        const float GalleryDepth = 22f;
+        const float GalleryCenterZ = 9f;
 
-        const float PedestalWidth = 1.3f;
-        const float PedestalHeight = 0.9f;
-        const float PedestalDepth = 1.3f;
-        const float DefaultCoverWidth = 1.12f;
-        const float DefaultCoverDepth = 1.12f;
-        const float DefaultCoverHeight = 1.05f;
+        const float DefaultCoverWidth = 0.9f;
+        const float DefaultCoverDepth = 0.9f;
+        const float DefaultCoverHeight = 0.65f;
         const float GlassThickness = 0.018f;
         const float FrameThickness = 0.028f;
 
@@ -44,10 +44,12 @@ namespace ArchaeologyMuseum.Editor
             public readonly string ExhibitId;
             public readonly string DisplayName;
             public readonly string Period;
+            public readonly string Craft;
             public readonly string Description;
             public readonly string ModelAssetPath;
             public readonly Vector3 PedestalXZ;
-            public readonly float MaxDisplayHeight;
+            public readonly Vector3 PedestalSize;
+            public readonly float TargetRealHeight;
             public readonly float MaxFootprint;
             public readonly float YawOffset;
 
@@ -57,10 +59,12 @@ namespace ArchaeologyMuseum.Editor
                 string exhibitId,
                 string displayName,
                 string period,
+                string craft,
                 string description,
                 string modelAssetPath,
                 Vector3 pedestalXZ,
-                float maxDisplayHeight,
+                Vector3 pedestalSize,
+                float targetRealHeight,
                 float maxFootprint,
                 float yawOffset = 180f)
             {
@@ -69,83 +73,100 @@ namespace ArchaeologyMuseum.Editor
                 ExhibitId = exhibitId;
                 DisplayName = displayName;
                 Period = period;
+                Craft = craft;
                 Description = description;
                 ModelAssetPath = modelAssetPath;
                 PedestalXZ = pedestalXZ;
-                MaxDisplayHeight = maxDisplayHeight;
+                PedestalSize = pedestalSize;
+                TargetRealHeight = targetRealHeight;
                 MaxFootprint = maxFootprint;
                 YawOffset = yawOffset;
             }
         }
 
+        // True 1:1 archaeological proportions (1 Unity unit = 1 meter):
+        // Front row (Z = 4.6m): 4 small/medium artifacts on waist-to-chest pedestals for close inspection.
+        // Back row (Z = 12.2m): 2 monumental artifacts (Standing Figure 2.608m, Sacred Tree 3.96m) on low museum plinths.
         static readonly ExhibitSpec[] GalleryExhibits =
         {
             new ExhibitSpec(
                 "Exhibit Pottery Bottle",
                 "PotteryBottle",
                 "EXH-BOTTLE-001",
-                "古蜀陶瓶",
+                "陶尊形器",
                 "三星堆文化",
-                "三星堆遗址出土典型陶器器型，器身线条古朴规整，展现了古蜀先民成熟的制陶技艺与日常礼俗文化。",
+                "属于夹砂陶，主体是盘筑法成型",
+                "特征：大敞口、长束颈、鼓折肩、尖锥状底。尖底不能直接平稳摆放，推测使用时把尖底插入土坑固定。\n\n意义：体现古蜀和中原之间存在礼制、器型观念的交流，又保留本地陶器传统。",
                 ModelRoot + "/bottle.fbx",
-                new Vector3(-3.8f, 0f, 4.2f),
-                0.68f,
-                0.68f),
+                new Vector3(-5.4f, 0f, 4.6f),
+                new Vector3(0.85f, 0.95f, 0.85f),
+                0.48f,
+                0.42f),
             new ExhibitSpec(
                 "Exhibit Bronze Mask",
                 "BronzeMask",
                 "EXH-MASK-001",
                 "青铜纵目面具",
                 "三星堆文化",
-                "三星堆最具代表性的青铜祭祀面具之一，双目突出、双耳外展，体现古蜀先民独特的神权崇拜与高超铸造工艺。",
+                "范铸、分铸",
+                "特征：三星堆最具代表性的青铜祭祀面具之一，双目突出、双耳外展。\n\n意义：体现古蜀先民独特的神权崇拜与高超铸造工艺。",
                 ModelRoot + "/mask(1).fbx",
-                new Vector3(0f, 0f, 4.2f),
-                0.70f,
-                0.80f),
+                new Vector3(-1.8f, 0f, 4.6f),
+                new Vector3(1.65f, 0.90f, 1.05f),
+                0.66f,
+                1.38f),
             new ExhibitSpec(
                 "Exhibit Golden Mask",
                 "GoldenMask",
                 "EXH-GOLDMASK-001",
-                "金面具",
+                "金面罩",
                 "三星堆文化",
-                "采用黄金锤揲工艺制成的面具，通常覆于青铜人头像面部，象征三星堆祭祀体系中至高尊贵的礼制地位。",
+                "捶拓金箔",
+                "特征：眉、眼、嘴镂空，鼻部凸起；使用粘合剂贴在青铜人头像表面。宽约 23 cm、高约 28 cm，重约 280 g。\n\n意义：金象征不朽、太阳光辉，用来标识神灵、高阶祖先或群巫首领，烘托祭祀神圣性。",
                 ModelRoot + "/golden mask(1).fbx",
-                new Vector3(3.8f, 0f, 4.2f),
-                0.68f,
-                0.75f),
+                new Vector3(1.8f, 0f, 4.6f),
+                new Vector3(0.75f, 1.05f, 0.75f),
+                0.28f,
+                0.26f),
             new ExhibitSpec(
                 "Exhibit Bronze Figure",
                 "BronzeFigure",
                 "EXH-FIGURE-001",
-                "青铜人像",
+                "青铜人头像",
                 "三星堆文化",
-                "造型庄严肃穆的古蜀青铜人物造像，面部与服饰特征鲜明，反映了三星堆时期独特的宗教仪式与雕塑艺术。",
+                "范铸、分铸",
+                "特征：出土于1986年四川广汉三星堆遗址二号祭祀坑。平顶编发型，方颐宽脸，浓眉大眼，面色凝重，打了耳孔。\n\n意义：证明了长江上游在商代已经拥有独立、发达、风格迥异于中原的青铜造像传统，是中华文明多元一体的重要实证。",
                 ModelRoot + "/people(1).fbx",
-                new Vector3(-3.8f, 0f, 9.0f),
-                0.82f,
-                0.72f),
+                new Vector3(5.4f, 0f, 4.6f),
+                new Vector3(0.80f, 1.00f, 0.80f),
+                0.44f,
+                0.36f),
             new ExhibitSpec(
                 "Exhibit Standing Figure",
                 "StandingFigure",
                 "EXH-TALLFIGURE-001",
                 "青铜大立人像",
                 "三星堆文化",
-                "戴冠着华服的立姿青铜人物像，体态修长威严，双手作环握状，被视为古蜀大祭司或王者形象的杰出代表。",
+                "浇铸、中空",
+                "特征：通高 260.8 cm，人像高 180 cm，重约 180 kg。头戴带太阳元素的兽面高冠；三层华服，纹饰以龙纹为主，搭配鸟纹、虫纹、目纹；双手夸张环握中空（原本持物已遗失），赤足、戴足镯，站在怪兽方座之上。\n\n意义：代表古蜀青铜造像最高水准，主流观点认为它象征着古蜀国集王权、神权于一体的领袖，或是主持祭祀的群巫之长。",
                 ModelRoot + "/tall people(1).fbx",
-                new Vector3(0f, 0f, 9.0f),
-                0.96f,
-                0.75f),
+                new Vector3(-4.0f, 0f, 12.2f),
+                new Vector3(1.50f, 0.45f, 1.50f),
+                2.608f,
+                1.25f),
             new ExhibitSpec(
                 "Exhibit Sacred Tree",
                 "SacredTree",
                 "EXH-TREE-001",
-                "青铜神树",
+                "一号青铜神树",
                 "三星堆文化",
-                "古蜀神话中沟通天地的神圣之树，枝干舒展、造型奇谲宏伟，展现了三星堆先民瑰丽的宇宙观与冶铸巅峰。",
+                "铸造，套铸、铆铸、嵌铸结合",
+                "特征：由两百多块残件修复而成，修复后残高396 cm，推测原本完整高度接近5米。由底座、树干、铜龙三部分。底座为三山形，饰太阳纹、云纹；树干分三层，每层三枝，一共九枝；枝上有果实、立鸟（共九只神鸟）；树干一侧有一条铜龙沿树向下。\n\n意义：一般认为对应上古扶桑、建木、若木神话，是沟通天地、人神的“通天神树”，和太阳崇拜、十日传说相关。",
                 ModelRoot + "/tree.fbx",
-                new Vector3(3.8f, 0f, 9.0f),
-                0.98f,
-                0.85f)
+                new Vector3(4.0f, 0f, 12.2f),
+                new Vector3(2.40f, 0.40f, 2.40f),
+                3.96f,
+                2.15f)
         };
 
         [MenuItem("Archaeology Museum/Add Glass Covers To Current Scene")]
@@ -327,6 +348,7 @@ namespace ArchaeologyMuseum.Editor
                     spec.ExhibitId,
                     spec.DisplayName,
                     spec.Period,
+                    spec.Craft,
                     spec.Description,
                     spec.DataFileName);
 
@@ -346,25 +368,33 @@ namespace ArchaeologyMuseum.Editor
             var lightObject = new GameObject("Museum Directional Light");
             var light = lightObject.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.2f;
+            light.intensity = 1.25f;
             light.color = new Color(1f, 0.95f, 0.86f);
             lightObject.transform.rotation = Quaternion.Euler(48f, -30f, 0f);
 
             var frontFillObject = new GameObject("Museum Fill Light Front");
             var frontFill = frontFillObject.AddComponent<Light>();
             frontFill.type = LightType.Point;
-            frontFill.range = 14f;
-            frontFill.intensity = 5.5f;
-            frontFill.color = new Color(0.86f, 0.91f, 1f);
-            frontFillObject.transform.position = new Vector3(0f, 3.8f, 4.2f);
+            frontFill.range = 18f;
+            frontFill.intensity = 7f;
+            frontFill.color = new Color(0.88f, 0.93f, 1f);
+            frontFillObject.transform.position = new Vector3(0f, 5.2f, 4.6f);
 
-            var backFillObject = new GameObject("Museum Fill Light Back");
-            var backFill = backFillObject.AddComponent<Light>();
-            backFill.type = LightType.Point;
-            backFill.range = 14f;
-            backFill.intensity = 5.5f;
-            backFill.color = new Color(1f, 0.94f, 0.84f);
-            backFillObject.transform.position = new Vector3(0f, 3.8f, 9.0f);
+            var backLeftFillObject = new GameObject("Museum Fill Light Standing Figure");
+            var backLeftFill = backLeftFillObject.AddComponent<Light>();
+            backLeftFill.type = LightType.Point;
+            backLeftFill.range = 18f;
+            backLeftFill.intensity = 8f;
+            backLeftFill.color = new Color(1f, 0.94f, 0.84f);
+            backLeftFillObject.transform.position = new Vector3(-4.0f, 6.2f, 11.2f);
+
+            var backRightFillObject = new GameObject("Museum Fill Light Sacred Tree");
+            var backRightFill = backRightFillObject.AddComponent<Light>();
+            backRightFill.type = LightType.Point;
+            backRightFill.range = 20f;
+            backRightFill.intensity = 9f;
+            backRightFill.color = new Color(1f, 0.95f, 0.85f);
+            backRightFillObject.transform.position = new Vector3(4.0f, 6.4f, 11.2f);
         }
 
         static void CreateFloorAndWalls()
@@ -375,12 +405,12 @@ namespace ArchaeologyMuseum.Editor
                 out var ceilingMaterial,
                 out var lightStripMaterial);
 
-            var floor = CreatePrimitive("Museum Floor", PrimitiveType.Cube, new Vector3(0f, -0.15f, 6f), new Vector3(16f, 0.3f, 16f), floorMaterial);
+            var floor = CreatePrimitive("Museum Floor", PrimitiveType.Cube, new Vector3(0f, -0.15f, GalleryCenterZ), new Vector3(GalleryWidth, 0.3f, GalleryDepth), floorMaterial);
             floor.isStatic = true;
 
             EncloseGalleryInScene(floorMaterial, wallMaterial, ceilingMaterial, lightStripMaterial);
 
-            var entryMarker = CreatePrimitive("Gallery Entry Marker", PrimitiveType.Cube, new Vector3(0f, 0.01f, 1.2f), new Vector3(4f, 0.03f, 0.08f), CreateMaterial("Entry Marker", new Color(0.8f, 0.54f, 0.18f)));
+            var entryMarker = CreatePrimitive("Gallery Entry Marker", PrimitiveType.Cube, new Vector3(0f, 0.01f, 1.4f), new Vector3(5f, 0.03f, 0.08f), CreateMaterial("Entry Marker", new Color(0.8f, 0.54f, 0.18f)));
             entryMarker.isStatic = true;
         }
 
@@ -393,7 +423,7 @@ namespace ArchaeologyMuseum.Editor
             var floor = GameObject.Find("Museum Floor");
             if (floor == null)
             {
-                floor = CreatePrimitive("Museum Floor", PrimitiveType.Cube, new Vector3(0f, -0.15f, 6f), new Vector3(16f, 0.3f, 16f), floorMaterial);
+                floor = CreatePrimitive("Museum Floor", PrimitiveType.Cube, new Vector3(0f, -0.15f, GalleryCenterZ), new Vector3(GalleryWidth, 0.3f, GalleryDepth), floorMaterial);
                 floor.isStatic = true;
             }
             else
@@ -401,7 +431,7 @@ namespace ArchaeologyMuseum.Editor
                 AssignSharedMaterial(floor, floorMaterial);
             }
 
-            var floorBounds = new Bounds(new Vector3(0f, -0.15f, 6f), new Vector3(16f, 0.3f, 16f));
+            var floorBounds = new Bounds(new Vector3(0f, -0.15f, GalleryCenterZ), new Vector3(GalleryWidth, 0.3f, GalleryDepth));
             var floorRenderer = floor.GetComponent<Renderer>();
             if (floorRenderer != null)
                 floorBounds = floorRenderer.bounds;
@@ -450,10 +480,10 @@ namespace ArchaeologyMuseum.Editor
                 castShadows: false);
 
             // Subtle architectural ceiling light strips above front & back exhibit rows
-            var stripWidth = Mathf.Max(4f, sizeX - 5.5f);
-            var stripY = floorTopY + GalleryWallHeight - 0.04f;
-            var frontZ = Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.39f);
-            var backZ = Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.69f);
+            var stripWidth = Mathf.Max(6f, sizeX - 6f);
+            var stripY = floorTopY + GalleryWallHeight - 0.05f;
+            var frontZ = Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.30f);
+            var backZ = Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.65f);
 
             CreateOrUpdateSurfaceBox(
                 "Gallery Ceiling Light Strip Front",
@@ -662,7 +692,7 @@ namespace ArchaeologyMuseum.Editor
                 AssetDatabase.LoadAssetAtPath<Texture2D>(floorAoPath),
                 floorSmoothTex,
                 Color.white,
-                new Vector2(6f, 6f),
+                new Vector2(8f, 8f),
                 bumpScale: 1.0f,
                 smoothness: floorSmoothTex != null ? 0.85f : 0.35f,
                 occlusionStrength: 0.85f);
@@ -679,7 +709,7 @@ namespace ArchaeologyMuseum.Editor
                 null,
                 null,
                 new Color(0.58f, 0.56f, 0.52f, 1f),
-                new Vector2(4f, 1.5f),
+                new Vector2(5.5f, 2.2f),
                 bumpScale: 0.7f,
                 smoothness: 0.25f,
                 occlusionStrength: 1f);
@@ -695,7 +725,7 @@ namespace ArchaeologyMuseum.Editor
                 null,
                 null,
                 new Color(0.32f, 0.34f, 0.38f, 1f),
-                new Vector2(5f, 5f),
+                new Vector2(7f, 7f),
                 bumpScale: 0.6f,
                 smoothness: 0.22f,
                 occlusionStrength: 1f);
@@ -956,16 +986,16 @@ namespace ArchaeologyMuseum.Editor
         static void CreateGalleryZone()
         {
             var zoneObject = new GameObject("Main Gallery Zone");
-            zoneObject.transform.position = new Vector3(0f, 1.75f, 7.3f);
+            zoneObject.transform.position = new Vector3(0f, 3.0f, 10.2f);
             var collider = zoneObject.AddComponent<BoxCollider>();
             collider.isTrigger = true;
-            collider.size = new Vector3(14.5f, 3.5f, 13f);
+            collider.size = new Vector3(20.5f, 6.0f, 18.5f);
             var zone = zoneObject.AddComponent<MuseumZone>();
             zone.Configure("MainGallery");
             EditorUtility.SetDirty(zone);
         }
 
-        static MuseumExhibitData CreateExhibitData(string id, string name, string period, string description, string fileName)
+        static MuseumExhibitData CreateExhibitData(string id, string name, string period, string craft, string description, string fileName)
         {
             var assetPath = DataRoot + "/" + fileName + ".asset";
             var data = AssetDatabase.LoadAssetAtPath<MuseumExhibitData>(assetPath);
@@ -975,7 +1005,7 @@ namespace ArchaeologyMuseum.Editor
                 AssetDatabase.CreateAsset(data, assetPath);
             }
 
-            data.SetValues(id, name, period, description);
+            data.SetValues(id, name, period, description, data.Narration, craft);
             EditorUtility.SetDirty(data);
             return data;
         }
@@ -987,18 +1017,19 @@ namespace ArchaeologyMuseum.Editor
             Material glassMaterial,
             Material frameMaterial)
         {
-            var pedestalCenter = new Vector3(spec.PedestalXZ.x, PedestalHeight * 0.5f, spec.PedestalXZ.z);
+            var pedestalHeight = spec.PedestalSize.y;
+            var pedestalCenter = new Vector3(spec.PedestalXZ.x, pedestalHeight * 0.5f, spec.PedestalXZ.z);
             var pedestal = CreatePrimitive(
                 spec.ObjectName + " Pedestal",
                 PrimitiveType.Cube,
                 pedestalCenter,
-                new Vector3(PedestalWidth, PedestalHeight, PedestalDepth),
+                spec.PedestalSize,
                 pedestalMaterial);
             pedestal.isStatic = true;
 
-            var pedestalTopY = PedestalHeight;
+            var pedestalTopY = pedestalHeight;
             var exhibitRoot = new GameObject(spec.ObjectName);
-            exhibitRoot.transform.position = new Vector3(spec.PedestalXZ.x, pedestalTopY + 0.35f, spec.PedestalXZ.z);
+            exhibitRoot.transform.position = new Vector3(spec.PedestalXZ.x, pedestalTopY + spec.TargetRealHeight * 0.5f, spec.PedestalXZ.z);
             exhibitRoot.transform.rotation = Quaternion.identity;
 
             var modelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(spec.ModelAssetPath);
@@ -1025,7 +1056,7 @@ namespace ArchaeologyMuseum.Editor
 
                 if (TryCalculateCombinedBounds(visualInstance, out var rawBounds))
                 {
-                    var scaleByHeight = rawBounds.size.y > 0.0001f ? spec.MaxDisplayHeight / rawBounds.size.y : 1f;
+                    var scaleByHeight = rawBounds.size.y > 0.0001f ? spec.TargetRealHeight / rawBounds.size.y : 1f;
                     var maxHorizontal = Mathf.Max(rawBounds.size.x, rawBounds.size.z);
                     var scaleByFootprint = maxHorizontal > 0.0001f ? spec.MaxFootprint / maxHorizontal : 1f;
                     var uniformScale = Mathf.Min(scaleByHeight, scaleByFootprint);
@@ -1057,9 +1088,9 @@ namespace ArchaeologyMuseum.Editor
                 {
                     boxCollider.center = exhibitRoot.transform.InverseTransformPoint(colliderBounds.center);
                     boxCollider.size = new Vector3(
-                        Mathf.Max(0.18f, colliderBounds.size.x),
-                        Mathf.Max(0.18f, colliderBounds.size.y),
-                        Mathf.Max(0.18f, colliderBounds.size.z));
+                        Mathf.Max(0.14f, colliderBounds.size.x),
+                        Mathf.Max(0.14f, colliderBounds.size.y),
+                        Mathf.Max(0.14f, colliderBounds.size.z));
                 }
                 else
                 {
@@ -1207,6 +1238,8 @@ namespace ArchaeologyMuseum.Editor
             if (inspectable == null)
                 inspectable = exhibitObject.AddComponent<MuseumExhibitInspectable>();
             inspectable.Configure(homeAnchor);
+            var isLargeExhibit = TryCalculateCombinedBounds(exhibitObject, out var exBounds) && exBounds.size.y > 1.5f;
+            inspectable.ConfigureReturnDistances(isLargeExhibit ? 0.9f : 0.45f, maxDistance: 16f);
 
             EditorUtility.SetDirty(body);
             EditorUtility.SetDirty(grabInteractable);
@@ -1278,8 +1311,8 @@ namespace ArchaeologyMuseum.Editor
                 {
                     var bounds = pedestalRenderer.bounds;
                     baseCenter = new Vector3(bounds.center.x, bounds.max.y, bounds.center.z);
-                    width = Mathf.Max(0.8f, bounds.size.x - 0.18f);
-                    depth = Mathf.Max(0.8f, bounds.size.z - 0.18f);
+                    width = Mathf.Max(0.45f, bounds.size.x - 0.14f);
+                    depth = Mathf.Max(0.45f, bounds.size.z - 0.14f);
                 }
                 else
                 {
@@ -1306,10 +1339,16 @@ namespace ArchaeologyMuseum.Editor
                 baseCenter = new Vector3(exhibit.transform.position.x, 0.9f, exhibit.transform.position.z);
             }
 
-            var height = DefaultCoverHeight;
+            var height = 0.55f;
             if (TryCalculateCombinedBounds(exhibit.gameObject, out var exhibitBounds))
             {
-                var requiredHeight = (exhibitBounds.max.y - baseCenter.y) + 0.18f;
+                var minWidth = exhibitBounds.size.x + 0.18f;
+                var minDepth = exhibitBounds.size.z + 0.18f;
+                if (minWidth > width) width = minWidth;
+                if (minDepth > depth) depth = minDepth;
+
+                var topClearance = exhibitBounds.size.y > 1.5f ? 0.24f : 0.20f;
+                var requiredHeight = (exhibitBounds.max.y - baseCenter.y) + topClearance;
                 if (requiredHeight > height)
                     height = requiredHeight;
             }
@@ -1369,24 +1408,60 @@ namespace ArchaeologyMuseum.Editor
             frameRenderers.Add(CreateFrameBar("Frame Pillar BL", coverRoot.transform, new Vector3(-halfW, halfH, -halfD), new Vector3(FrameThickness, height, FrameThickness), frameMaterial));
             frameRenderers.Add(CreateFrameBar("Frame Pillar BR", coverRoot.transform, new Vector3(halfW, halfH, -halfD), new Vector3(FrameThickness, height, FrameThickness), frameMaterial));
 
-            // Top handle for intuitive VR lifting
-            var handleY = height + 0.085f;
-            frameRenderers.Add(CreateFrameBar("Handle Post Left", coverRoot.transform, new Vector3(-0.14f, height + 0.045f, 0f), new Vector3(0.022f, 0.08f, 0.022f), frameMaterial));
-            frameRenderers.Add(CreateFrameBar("Handle Post Right", coverRoot.transform, new Vector3(0.14f, height + 0.045f, 0f), new Vector3(0.022f, 0.08f, 0.022f), frameMaterial));
-            var handleBar = CreateFrameBar("Handle Grip", coverRoot.transform, new Vector3(0f, handleY, 0f), new Vector3(0.32f, 0.026f, 0.026f), frameMaterial, keepCollider: true);
-            frameRenderers.Add(handleBar);
+            var isTallCase = height > 1.5f;
+            Vector3 attachLocalPos;
 
-            var handleCollider = handleBar.GetComponent<BoxCollider>();
-            if (handleCollider != null)
+            if (!isTallCase)
             {
-                // Generous grab volume around the top handle for comfortable VR controller pickup
-                handleCollider.size = new Vector3(1.15f, 3.5f, 4.0f);
-                colliders.Add(handleCollider);
+                // Top handle for small/medium display cases (reachable at chest/head height)
+                var handleY = height + 0.075f;
+                var handleWidth = Mathf.Clamp(width * 0.4f, 0.20f, 0.34f);
+                var postOffset = handleWidth * 0.42f;
+                frameRenderers.Add(CreateFrameBar("Handle Post Left", coverRoot.transform, new Vector3(-postOffset, height + 0.04f, 0f), new Vector3(0.02f, 0.07f, 0.02f), frameMaterial));
+                frameRenderers.Add(CreateFrameBar("Handle Post Right", coverRoot.transform, new Vector3(postOffset, height + 0.04f, 0f), new Vector3(0.02f, 0.07f, 0.02f), frameMaterial));
+                var handleBar = CreateFrameBar("Handle Grip", coverRoot.transform, new Vector3(0f, handleY, 0f), new Vector3(handleWidth, 0.024f, 0.024f), frameMaterial, keepCollider: true);
+                frameRenderers.Add(handleBar);
+
+                var handleCollider = handleBar.GetComponent<BoxCollider>();
+                if (handleCollider != null)
+                {
+                    handleCollider.size = new Vector3(1.15f, 3.5f, 4.0f);
+                    colliders.Add(handleCollider);
+                }
+
+                attachLocalPos = new Vector3(0f, handleY, 0f);
+            }
+            else
+            {
+                // Side chest-height handles for monumental display cases (Standing Figure / Sacred Tree) so players can grab without jumping
+                var gripWorldY = 1.25f;
+                var gripLocalY = Mathf.Clamp(gripWorldY - baseCenter.y, 0.45f, height - 0.4f);
+                var frontZ = -halfD - 0.065f;
+                var sideX = Mathf.Min(halfW - 0.18f, 0.55f);
+
+                for (var side = -1; side <= 1; side += 2)
+                {
+                    var label = side < 0 ? "Left" : "Right";
+                    var hx = side * sideX;
+                    frameRenderers.Add(CreateFrameBar($"Front Handle Post Top {label}", coverRoot.transform, new Vector3(hx, gripLocalY + 0.14f, -halfD - 0.032f), new Vector3(0.026f, 0.026f, 0.064f), frameMaterial));
+                    frameRenderers.Add(CreateFrameBar($"Front Handle Post Bottom {label}", coverRoot.transform, new Vector3(hx, gripLocalY - 0.14f, -halfD - 0.032f), new Vector3(0.026f, 0.026f, 0.064f), frameMaterial));
+                    var sideGrip = CreateFrameBar($"Front Handle Grip {label}", coverRoot.transform, new Vector3(hx, gripLocalY, frontZ), new Vector3(0.03f, 0.34f, 0.03f), frameMaterial, keepCollider: true);
+                    frameRenderers.Add(sideGrip);
+
+                    var sideCol = sideGrip.GetComponent<BoxCollider>();
+                    if (sideCol != null)
+                    {
+                        sideCol.size = new Vector3(4.0f, 1.25f, 4.0f);
+                        colliders.Add(sideCol);
+                    }
+                }
+
+                attachLocalPos = new Vector3(0f, gripLocalY, frontZ);
             }
 
             var attachPoint = new GameObject("Handle Attach Point");
             attachPoint.transform.SetParent(coverRoot.transform, false);
-            attachPoint.transform.localPosition = new Vector3(0f, handleY, 0f);
+            attachPoint.transform.localPosition = attachLocalPos;
             attachPoint.transform.localRotation = Quaternion.identity;
             grabInteractable.attachTransform = attachPoint.transform;
 
@@ -1395,6 +1470,7 @@ namespace ArchaeologyMuseum.Editor
 
             var cover = coverRoot.AddComponent<MuseumDisplayCaseCover>();
             cover.Configure(exhibit, frameRenderers.ToArray(), homeAnchor);
+            cover.ConfigureDistances(isTallCase ? 0.28f : 0.18f, isTallCase ? 0.85f : 0.45f);
             exhibit.SetProtectiveCover(cover);
 
             EditorUtility.SetDirty(grabInteractable);

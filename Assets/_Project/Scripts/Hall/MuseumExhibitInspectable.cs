@@ -179,6 +179,12 @@ namespace ArchaeologyMuseum
             homeAnchor = anchor;
         }
 
+        public void ConfigureReturnDistances(float snapDistance, float maxDistance = 16f)
+        {
+            snapReturnDistance = Mathf.Max(0.3f, snapDistance);
+            maxDistanceFromPedestal = Mathf.Max(6f, maxDistance);
+        }
+
         public void ReturnToPedestal(bool immediate = false)
         {
             if (immediate)
