@@ -10,7 +10,7 @@ using UnityEngine;
 public static class PortalLabelBuilder
 {
     const string TaskPath = "Library/portallabel.task";
-    const string FontPath = "Assets/Archaeology/Toolbelt/Fonts/ToolbeltNotoSansSC SDF.asset";
+    const string FontPath = "Assets/_Project/Art/Fonts/SimHei SDF.asset";
 
     static PortalLabelBuilder() { EditorApplication.update += Poll; }
 

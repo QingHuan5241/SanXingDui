@@ -31,10 +31,14 @@ public static class ReturnPortalBuilder
 
     static void Build(StringBuilder sb)
     {
-        // 展馆入口在 z=1.2，玩家进来后转身就能看到返回门
-        var pos = new Vector3(0f, 0f, -2.5f);
-        // 朝向房间内部（Z+），玩家从里往外走会正面撞上
-        var rot = Quaternion.Euler(0f, 0f, 0f);
+        // 展厅新版尺寸（C 按 1:1 真实考古比例重构后）：
+        //   地面   中心 z=9, 22x22  -> x∈[-11,11], z∈[-2,20]
+        //   防穿墙 中心 z=9, 21.7   -> x∈[-10.5,10.5], z∈[-1.5,19.5]
+        //
+        // 门必须落在防穿墙边界内，否则玩家会被挡住走不进去。
+        // 沿用合并前的位置：展厅左侧深处，玩家逛完往回走时会经过。
+        var pos = new Vector3(-6.37f, 0f, 12.79f);
+        var rot = Quaternion.Euler(0f, 90f, 0f);
 
         // 避免重复生成
         var exist = GameObject.Find("Portal_返回挖掘场景");
