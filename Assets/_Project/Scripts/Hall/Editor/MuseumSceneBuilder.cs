@@ -25,7 +25,7 @@ namespace ArchaeologyMuseum.Editor
         const string EnvTextureRoot = Root + "/Art/Hall/Textures/Environment";
         const string ScenePath = Root + "/Scenes/05_Hall.unity";
 
-        const float GalleryWallHeight = 7.5f;
+        const float GalleryWallHeight = 10.5f;
         const float GalleryWallThickness = 0.3f;
         const float GalleryWidth = 22f;
         const float GalleryDepth = 22f;
@@ -383,18 +383,18 @@ namespace ArchaeologyMuseum.Editor
             var backLeftFillObject = new GameObject("Museum Fill Light Standing Figure");
             var backLeftFill = backLeftFillObject.AddComponent<Light>();
             backLeftFill.type = LightType.Point;
-            backLeftFill.range = 18f;
-            backLeftFill.intensity = 8f;
+            backLeftFill.range = 24f;
+            backLeftFill.intensity = 10f;
             backLeftFill.color = new Color(1f, 0.94f, 0.84f);
-            backLeftFillObject.transform.position = new Vector3(-4.0f, 6.2f, 11.2f);
+            backLeftFillObject.transform.position = new Vector3(-4.0f, 8.6f, 11.2f);
 
             var backRightFillObject = new GameObject("Museum Fill Light Sacred Tree");
             var backRightFill = backRightFillObject.AddComponent<Light>();
             backRightFill.type = LightType.Point;
-            backRightFill.range = 20f;
-            backRightFill.intensity = 9f;
+            backRightFill.range = 26f;
+            backRightFill.intensity = 11.5f;
             backRightFill.color = new Color(1f, 0.95f, 0.85f);
-            backRightFillObject.transform.position = new Vector3(4.0f, 6.4f, 11.2f);
+            backRightFillObject.transform.position = new Vector3(4.0f, 8.8f, 11.2f);
         }
 
         static void CreateFloorAndWalls()
@@ -709,7 +709,7 @@ namespace ArchaeologyMuseum.Editor
                 null,
                 null,
                 new Color(0.58f, 0.56f, 0.52f, 1f),
-                new Vector2(5.5f, 2.2f),
+                new Vector2(5.5f, 3.1f),
                 bumpScale: 0.7f,
                 smoothness: 0.25f,
                 occlusionStrength: 1f);
