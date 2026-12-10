@@ -36,11 +36,11 @@ namespace SanXingDui.Dig
         public Vector3 triggerSize = new Vector3(1.6f, 2.4f, 1.0f);
 
         [Header("淡入淡出")]
-        [Tooltip("黑屏淡出用了多少秒")]
-        public float fadeOutDuration = 0.45f;
+        [Tooltip("眼前变暗用了多少秒")]
+        public float fadeOutDuration = 1f;
 
-        [Tooltip("加载完成后黑屏淡入用了多少秒")]
-        public float fadeInDuration = 0.6f;
+        [Tooltip("加载完成后眼前变亮用了多少秒")]
+        public float fadeInDuration = 1f;
 
         [Tooltip("黑幕放在相机前方多少米。太近会穿透 near clip，0.1~0.2 比较合适。")]
         public float fadeDistance = 0.12f;
@@ -62,7 +62,7 @@ namespace SanXingDui.Dig
         // ---------- 运行时 ----------
         bool _busy;                 // 正在传送，避免重复触发
         BoxCollider _trigger;
-        Camera _fadeCam;
+        Transform _fadeRoot;        // 黑幕 Quad（跨场景存活）
         Renderer[] _glowRenderers;
 
         void Awake()
@@ -116,7 +116,7 @@ namespace SanXingDui.Dig
             // 等一小会儿，避免玩家刚抬脚就被传走
             if (enterDelay > 0f) yield return new WaitForSeconds(enterDelay);
 
-            // 1) 黑屏
+            // 1) 眼前逐渐变暗
             yield return Fade(0f, 1f, fadeOutDuration);
 
             // 2) 异步加载目标场景
@@ -127,17 +127,33 @@ namespace SanXingDui.Dig
             {
                 Debug.LogError($"[传送门] 加载失败：{targetSceneName} 可能没加进 Build Settings");
                 yield return Fade(1f, 0f, fadeInDuration);
+                DestroyFade();
                 _busy = false;
                 yield break;
             }
 
-            // 允许激活前先让黑幕盖住，场景切换不会露出画面
+            // 黑幕要跨场景活下来，否则新场景黑幕消失，淡入无从开始
+            DontDestroyOnLoad(_fadeRoot);
+
+            // 场景切换放在黑幕完全盖住之后
             op.allowSceneActivation = true;
 
             while (!op.isDone) yield return null;
 
-            // 3) 新场景里黑幕已经随旧场景销毁了，这里让玩家看到新场景
-            if (logState) Debug.Log($"[传送门] 已进入 {targetSceneName}");
+            // 3) 新场景加载完，等一帧让新场景的相机就位
+            yield return null;
+            yield return null;
+
+            // 4) 眼前逐渐变亮
+            if (logState) Debug.Log($"[传送门] 已进入 {targetSceneName}，开始淡入");
+
+            // 新场景里玩家出生点可能变了，黑幕重新挂到新相机上
+            RebindFadeToCamera();
+
+            yield return Fade(1f, 0f, fadeInDuration);
+
+            DestroyFade();
+            if (logState) Debug.Log($"[传送门] 完成");
         }
 
         /// <summary>把屏幕淡到指定亮度。1 = 全黑，0 = 透明。</summary>
@@ -158,41 +174,99 @@ namespace SanXingDui.Dig
 
         void EnsureFadeCam()
         {
-            if (_fadeCam != null) return;
+            if (_fadeRoot != null) return;
 
-            // 黑幕用一块贴在相机前的 Quad，比 Canvas 轻，也不用管 UI 排序
+            // 黑幕用一块贴在相机前的 Quad。
+            //
+            // 必须用支持透明的着色器。
+            // 原来用的是 Unlit/Color —— 那是不透明的，
+            // alpha 设成多少都照样是实心黑，于是表现为「眼前一块黑色面片」。
+            // 这里改用 Unlit/Transparent，它是内置的透明着色器，只认顶点色 / 贴图 alpha，
+            // 所以直接给材质颜色设 alpha 是不行的，要用 SetColor 写进 _Color
+            // 并配合顶点色，最省事的做法是 Sprites/Default（支持 _Color 的 alpha）。
             var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
             go.name = "PortalFade";
             var col = go.GetComponent<Collider>();
             if (col != null) Destroy(col);
 
-            var sh = Shader.Find("Unlit/Color");
-            if (sh == null) sh = Shader.Find("Sprites/Default");
-
-            var mat = new Material(sh);
-            mat.color = new Color(0f, 0f, 0f, 0f);
-
+            var mat = MakeTransparentBlack();
             var r = go.GetComponent<Renderer>();
             r.material = mat;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
-
-            _fadeCam = gameObject.AddComponent<Camera>();
-            _fadeCam.clearFlags = CameraClearFlags.Depth;
-            _fadeCam.cullingMask = 0;
-            _fadeCam.depth = 100f;      // 画在所有东西之上
-            _fadeCam.enabled = false;   // 只用它挂 Quad，不实际渲染
-
-            // Quad 挂到相机前，跟随头部
-            go.transform.SetParent(playerHead != null ? playerHead : Camera.main.transform, false);
-            go.transform.localPosition = new Vector3(0f, 0f, fadeDistance);
-            go.transform.localRotation = Quaternion.identity;
-
-            // 缩放到刚好盖满视野
-            float h = 2f * fadeDistance * Mathf.Tan(40f * 0.5f * Mathf.Deg2Rad);
-            go.transform.localScale = new Vector3(h * 2.0f, h * 1.3f, 1f);
+            r.sortingOrder = 32767;      // 尽量画在最上层
 
             _fadeMaterial = mat;
+            _fadeRoot = go.transform;
+
+            RebindFadeToCamera();
+        }
+
+        /// <summary>
+        /// 做一份「可调透明度的纯黑」材质。
+        ///
+        /// 用 Sprites/Default：它读 _Color.a 做混合，改颜色就能改透明度。
+        /// Unlit/Color 不做混合，alpha 无效，这就是之前那块黑面片的来源。
+        /// </summary>
+        static Material MakeTransparentBlack()
+        {
+            var sh = Shader.Find("Sprites/Default");
+            if (sh == null) sh = Shader.Find("Unlit/Transparent");
+            if (sh == null) sh = Shader.Find("Legacy Shaders/Transparent/Diffuse");
+
+            var m = new Material(sh) { name = "PortalFadeMat" };
+            m.color = new Color(0f, 0f, 0f, 0f);
+
+            // 确保走透明队列
+            m.renderQueue = 4000;
+            return m;
+        }
+
+        /// <summary>
+        /// 把黑幕贴到当前生效的相机前面。
+        ///
+        /// 跨场景之后旧相机被销毁，黑幕必须重新挂到新相机上，
+        /// 否则它会留在世界原点、玩家转头就看不到了。
+        /// </summary>
+        void RebindFadeToCamera()
+        {
+            if (_fadeRoot == null) return;
+
+            var cam = ResolveCurrentCamera();
+            if (cam == null) return;
+
+            _fadeRoot.SetParent(cam.transform, false);
+            _fadeRoot.localPosition = new Vector3(0f, 0f, fadeDistance);
+            _fadeRoot.localRotation = Quaternion.identity;
+
+            // 缩放到刚好盖满视野。
+            // 按相机 FOV 和宽高比算，竖屏 / 横屏都不会露边。
+            float halfFovRad = cam.fieldOfView * 0.5f * Mathf.Deg2Rad;
+            float h = 2f * fadeDistance * Mathf.Tan(halfFovRad);
+            float w = h * Mathf.Max(1f, cam.aspect);
+            _fadeRoot.localScale = new Vector3(w * 1.15f, h * 1.15f, 1f);
+        }
+
+        static Camera ResolveCurrentCamera()
+        {
+            // 优先 Camera.main，跨场景后它会指向新场景的主相机
+            var main = Camera.main;
+            if (main != null) return main;
+
+            foreach (var c in Camera.allCameras)
+                if (c != null && c.enabled && c.gameObject.activeInHierarchy) return c;
+
+            return null;
+        }
+
+        void DestroyFade()
+        {
+            if (_fadeRoot != null)
+            {
+                Destroy(_fadeRoot.gameObject);
+                _fadeRoot = null;
+            }
+            _fadeMaterial = null;
         }
 
         Material _fadeMaterial;

@@ -2108,8 +2108,8 @@ MonoBehaviour:
   triggerOnEnter: 1
   enterDelay: 0.35
   triggerSize: {x: 1.6, y: 2.4, z: 1}
-  fadeOutDuration: 0.45
-  fadeInDuration: 0.6
+  fadeOutDuration: 1
+  fadeInDuration: 1
   fadeDistance: 0.12
   glowColor: {r: 1, g: 0.75, b: 0.35, a: 1}
   glowPulseSpeed: 1.6
