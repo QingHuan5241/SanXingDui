@@ -282,10 +282,15 @@ public static class BuildDigSiteEnvironment
             SoilTexDir + "pebbles_albedo.jpg", SoilTexDir + "pebbles_normal.png",
             0.12f, 1.0f);
 
-        // 草：草地贴图
-        var grass = MatTextured("Grass_Green_Tex", new Color(0.78f, 0.86f, 0.66f),
-            SoilTexDir + "grass_a_albedo.jpg", SoilTexDir + "grass_a_normal.png",
-            0.03f, 1.0f);
+        // 树干：用 heather 贴图（带树皮质感），压暗成褐色
+        var trunkMat = MatTextured("Tree_Trunk", new Color(0.42f, 0.32f, 0.24f),
+            SoilTexDir + "heather_albedo.jpg", SoilTexDir + "heather_normal.png",
+            0.06f, 2.0f);
+
+        // 树冠：用 mossy cliff 贴图，绿色带细节，比纯色球自然
+        var crownMat = MatTextured("Tree_Crown", new Color(0.52f, 0.66f, 0.40f),
+            SoilTexDir + "cliff_mossy_albedo.jpg", SoilTexDir + "cliff_mossy_normal.png",
+            0.04f, 2.0f);
 
         // 远景丘陵：用 mossy cliff 贴图，但要走项目的顶点色着色器 ——
         // 地形环用顶点色做「近处褐土 → 远处青绿」的过渡，
@@ -294,7 +299,7 @@ public static class BuildDigSiteEnvironment
             SoilTexDir + "cliff_mossy_albedo.jpg", SoilTexDir + "cliff_mossy_normal.png",
             0.03f, 2.0f);
 
-        sb.AppendLine("材质就绪: " + _mats.Count + " 个（其中 4 个带 PBR 贴图）");
+        sb.AppendLine("材质就绪: " + _mats.Count + " 个（其中 6 个带 PBR 贴图）");
 
         // ---- 地面：GroundFrame 原本是纯色 Standard，像一块灰板 ----
         ExpandGround(sb);
@@ -306,7 +311,8 @@ public static class BuildDigSiteEnvironment
         BuildSieveStation(sb, woodLight, woodDark, metal);
         BuildCanopy(sb, woodLight, canvasMat);
         BuildSignboard(sb, woodDark, boardMat, sb0 => { });
-        BuildScatter(sb, rock, grass);
+        BuildScatter(sb, rock);
+        BuildTrees(sb, trunkMat, crownMat);
         BuildHills(sb, hillMat);
         BuildLighting(sb);
 
@@ -1008,15 +1014,22 @@ public static class BuildDigSiteEnvironment
         sb.AppendLine("遗址标牌: 1 块（中文，SimHei SDF）");
     }
 
-    // ---------------- 7. 散落的石头与草丛 ----------------
+    // ---------------- 7. 散落的石头 ----------------
 
-    static void BuildScatter(StringBuilder sb, Material rockMat, Material grassMat)
+    /// <summary>
+    /// 场地周围的散落物。
+    ///
+    /// 原来这里还会撒一些「草丛」球，现在草丛全部换成树了（见 BuildTrees）。
+    /// 这里只留石头，并且石头可以撒在边界内外都行 ——
+    /// 小石头出现在场地边缘很自然，不像树那样挡视线。
+    /// </summary>
+    static void BuildScatter(StringBuilder sb, Material rockMat)
     {
         var g = new GameObject("Scatter");
         g.transform.SetParent(_root, false);
 
         var rng = new System.Random(20260101);
-        int rocks = 0, tufts = 0;
+        int rocks = 0;
 
         for (int i = 0; i < 90; i++)
         {
@@ -1028,28 +1041,157 @@ public static class BuildDigSiteEnvironment
             // 避开探方和工区
             if (x > 5f && x < 13f && z > -2f && z < 8f) continue;
 
-            if (i % 2 == 0)
+            // 原来是隔一个出石头、隔一个出草丛，现在只要有石头的
+            if (i % 2 != 0) continue;
+
+            float s = 0.18f + (float)(rng.NextDouble() * 0.40f);
+            var r = Sphere(g.transform, "Rock", new Vector3(x, s * 0.35f, z),
+                           new Vector3(s, s * 0.62f, s * 0.85f), rockMat);
+            r.transform.localRotation = Quaternion.Euler(
+                (float)(rng.NextDouble() * 30), (float)(rng.NextDouble() * 360),
+                (float)(rng.NextDouble() * 30));
+            NoCollider(r);
+            rocks++;
+        }
+
+        sb.AppendLine($"散落石头: {rocks} 块");
+    }
+
+    // ---------------- 7b. 场地周围的树 ----------------
+
+    /// <summary>
+    /// 场地周围的树。
+    ///
+    /// 原来的「草丛」是用压扁的绿色球体凑的，远看是一堆绿疙瘩。
+    /// 换成真正有树干和树冠的树，场地才有「工地在一片林子边上」的感觉。
+    ///
+    /// 位置约束：必须落在 RopeLine 围出的矩形之外。
+    /// 边界是以探方中心 (2.5, 2.5) 为心、半径 7.5 的方框，
+    /// 也就是 x∈[-5, 10]、z∈[-5, 10]。树都种在这个框外面，
+    /// 并且离绳线留出至少 1.5 米，避免树冠压到绳子上。
+    ///
+    /// 分布：按角度分扇区轮流放，保证四周都有树，
+    /// 不会全挤在视线正前方那一侧。
+    /// </summary>
+    static void BuildTrees(StringBuilder sb, Material trunkMat, Material crownMat)
+    {
+        var g = new GameObject("Trees");
+        g.transform.SetParent(_root, false);
+
+        // 绳线围出的矩形
+        const float cx = 2.5f, cz = 2.5f, half = 7.5f;
+        const float margin = 1.5f;                 // 离绳子留的余量
+        float bx0 = cx - half - margin, bx1 = cx + half + margin;
+        float bz0 = cz - half - margin, bz1 = cz + half + margin;
+
+        var rng = new System.Random(5150661);
+
+        // 分 12 个扇区，每个扇区种 3 棵，
+        // 这样四面八方都有树，不会都堆在一侧。
+        const int sectors = 12;
+        const int perSector = 3;
+        int made = 0;
+
+        for (int s = 0; s < sectors; s++)
+        {
+            float sectorCenter = s / (float)sectors * Mathf.PI * 2f;
+
+            for (int k = 0; k < perSector; k++)
             {
-                float s = 0.18f + (float)(rng.NextDouble() * 0.40f);
-                var r = Sphere(g.transform, "Rock", new Vector3(x, s * 0.35f, z),
-                               new Vector3(s, s * 0.62f, s * 0.85f), rockMat);
-                r.transform.localRotation = Quaternion.Euler(
-                    (float)(rng.NextDouble() * 30), (float)(rng.NextDouble() * 360),
-                    (float)(rng.NextDouble() * 30));
-                NoCollider(r);
-                rocks++;
-            }
-            else
-            {
-                float s = 0.22f + (float)(rng.NextDouble() * 0.30f);
-                var t = Sphere(g.transform, "GrassTuft", new Vector3(x, s * 0.45f, z),
-                               new Vector3(s * 1.5f, s, s * 1.5f), grassMat);
-                NoCollider(t);
-                tufts++;
+                // 在扇区内抖动，避免排成规则的辐条
+                float ang = sectorCenter + ((float)rng.NextDouble() - 0.5f) * (Mathf.PI * 2f / sectors) * 0.85f;
+
+                bool placed = false;
+                for (int tries = 0; tries < 40 && !placed; tries++)
+                {
+                    float rad = 12f + (float)(rng.NextDouble() * 21f);
+                    float x = cx + Mathf.Cos(ang) * rad;
+                    float z = cz + Mathf.Sin(ang) * rad;
+
+                    // 必须在绳线矩形之外
+                    if (x > bx0 && x < bx1 && z > bz0 && z < bz1) continue;
+
+                    // 遮阳棚和工区那一侧留空，别挡视线
+                    if (x > 5f && x < 15f && z > -3f && z < 9f) continue;
+
+                    MakeTree(g.transform, new Vector3(x, 0f, z),
+                             (float)rng.NextDouble(), trunkMat, crownMat, made);
+                    made++;
+                    placed = true;
+                }
             }
         }
 
-        sb.AppendLine($"散落物: {rocks} 块石头 + {tufts} 丛草");
+        sb.AppendLine($"树木: {made} 棵（12 个扇区均布，全部在 RopeLine 之外）");
+    }
+
+    /// <summary>
+    /// 造一棵树：圆柱树干 + 多层错开的球冠。
+    ///
+    /// 单层球冠看起来像棒棒糖。这里用 4~5 个大小不一、
+    /// 位置错开的球叠出树冠轮廓，再随机压扁，
+    /// 远看就是不规则的树冠，而不是一个圆球。
+    ///
+    /// 树干略向内收（上细下粗），并做一点倾斜，避免全是笔直的杆子。
+    /// </summary>
+    static void MakeTree(Transform parent, Vector3 pos, float rnd, Material trunk, Material crown, int idx)
+    {
+        var t = new GameObject("Tree_" + idx);
+        t.transform.SetParent(parent, false);
+        t.transform.localPosition = pos;
+
+        // 大小随机，但控制在一个合理区间，别出现巨树或蘑菇
+        float h = 3.4f + rnd * 3.0f;             // 总高 3.4~6.4 米
+        float trunkR = 0.12f + rnd * 0.11f;
+        float trunkH = h * (0.40f + rnd * 0.12f);
+
+        // 树干：两段，下粗上细
+        var tk1 = Cyl(t.transform, "Trunk_Low",
+            new Vector3(0f, trunkH * 0.28f, 0f),
+            new Vector3(trunkR * 2f, trunkH * 0.28f, trunkR * 2f), trunk);
+        NoCollider(tk1);
+
+        var tk2 = Cyl(t.transform, "Trunk_High",
+            new Vector3(0f, trunkH * 0.76f, 0f),
+            new Vector3(trunkR * 1.5f, trunkH * 0.26f, trunkR * 1.5f), trunk);
+        NoCollider(tk2);
+
+        // 树冠：4~5 个球拼出不规则轮廓
+        float crownR = 0.85f + rnd * 0.70f;
+        float baseY = trunkH * 0.90f;
+
+        int blobs = 4 + (rnd > 0.5f ? 1 : 0);
+        for (int i = 0; i < blobs; i++)
+        {
+            // 用 rnd 派生出每颗球的参数，保证可复现
+            float a = (i * 2.399963f + rnd * 6.28f);          // 黄金角，分布均匀
+            float rr = crownR * (0.30f + 0.34f * ((i * 37 % 7) / 7f));
+
+            float ox = Mathf.Cos(a) * rr;
+            float oz = Mathf.Sin(a) * rr;
+            float oy = crownR * (0.30f + 0.55f * ((i * 53 % 9) / 9f));
+
+            float size = crownR * (1.05f + 0.55f * ((i * 29 % 6) / 6f));
+
+            var b = Sphere(t.transform, "Crown_" + i,
+                new Vector3(ox, baseY + oy, oz),
+                new Vector3(size * (1.5f + 0.5f * rnd),
+                            size * (1.1f + 0.3f * rnd),
+                            size * (1.5f + 0.5f * rnd)),
+                crown);
+            b.transform.localRotation = Quaternion.Euler(
+                (float)((i * 61) % 30) - 15f,
+                (float)((i * 97) % 360),
+                (float)((i * 43) % 30) - 15f);
+            NoCollider(b);
+        }
+
+        // 树干半埋一点，避免悬空感
+        t.transform.localPosition = pos + new Vector3(0f, -0.05f, 0f);
+        t.transform.localRotation = Quaternion.Euler(
+            ((rnd * 7f) % 3f) - 1.5f,          // 轻微前倾
+            rnd * 360f,
+            ((rnd * 13f) % 3f) - 1.5f);        // 轻微侧倾
     }
 
     // ---------------- 8. 远景地形 ----------------
