@@ -139,23 +139,27 @@ public static class PortalBuilder
 
     static Material MakeGlowMaterial(Color c, bool transparent = false)
     {
-        var sh = Shader.Find("Unlit/Color");
+        // 门框（不透明）用 Unlit/Color：纯色、不吃光照、够亮。
+        // 光幕（半透明）必须换着色器 —— Unlit/Color 不做混合，
+        // alpha 设多少都是实心一块，表现为门里塞了张不透明的板子。
+        // Sprites/Default 读 _Color.a 做混合，改颜色就能改透明度。
+        Shader sh;
+        if (transparent)
+        {
+            sh = Shader.Find("Sprites/Default");
+            if (sh == null) sh = Shader.Find("Unlit/Transparent");
+        }
+        else
+        {
+            sh = Shader.Find("Unlit/Color");
+        }
         if (sh == null) sh = Shader.Find("Standard");
 
         var m = new Material(sh) { name = transparent ? "PortalVeil" : "PortalGlow" };
         m.color = c;
 
         if (transparent)
-        {
-            m.SetFloat("_Mode", 3);
-            m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            m.SetInt("_ZWrite", 0);
-            m.DisableKeyword("_ALPHATEST_ON");
-            m.EnableKeyword("_ALPHABLEND_ON");
-            m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             m.renderQueue = 3000;
-        }
 
         return m;
     }

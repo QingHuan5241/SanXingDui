@@ -55,8 +55,6 @@ public static class PortalLabelBuilder
         var go = new GameObject("Portal_Label");
         go.transform.SetParent(portal.transform, false);
         go.transform.localPosition = new Vector3(0f, 2.85f, 0f);
-        // 朝门外，玩家从正面走近能看到
-        go.transform.localRotation = Quaternion.identity;
 
         var txt = go.AddComponent<TextMeshPro>();
         txt.font = font;
@@ -70,8 +68,19 @@ public static class PortalLabelBuilder
         txt.outlineColor = new Color(0.05f, 0.12f, 0.25f);
         txt.raycastTarget = false;
 
-        // 牌子在门框顶部，稍微前倾方便阅读
-        go.transform.localRotation = Quaternion.Euler(0f, 0f, 0f);
+        // 文字牌朝向：让字面朝「玩家来的一侧」。
+        //
+        // TMP 文字的正面朝向本地 +Z，背面看就是镜像的。
+        // 门本身可能被转过 90°/180°，这里不能写死 identity ——
+        // 取门朝向与「世界 +X」的关系：门面法线若已朝 +X，
+        // 文字牌要再转 180° 才把字面转向玩家。
+        //
+        // 判定方式：门本地 +Z 转到世界后，若它指向 +X（点积 > 0），
+        // 说明门面朝 +X，文字牌需要 turn 180°；否则保持 0°。
+        Vector3 worldForward = portal.transform.forward;
+        float dotWithX = Vector3.Dot(worldForward, Vector3.right);
+        float yaw = dotWithX > 0.1f ? 180f : 0f;
+        go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
 
         EditorUtility.SetDirty(go);
         EditorSceneManager.MarkAllScenesDirty();
