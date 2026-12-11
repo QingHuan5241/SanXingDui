@@ -15,7 +15,9 @@ import struct
 import numpy as np
 
 SR = 44100
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "SFX")
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_PROJ = os.path.dirname(_HERE)
+OUT = os.path.join(_PROJ, "Assets", "_Project", "Audio", "SFX")
 
 
 # ---------------- 基础工具 ----------------
@@ -88,29 +90,76 @@ def save(name, x):
 
 # ---------------- 各类音效 ----------------
 
-def dig_soil(seed, hardness=1.0, grit=0.55, dur=0.55):
+def dig_soil(seed, hardness=1.0, grain=1.0, dur=0.22):
     """
-    铲子切入泥土。
-    主体是低频的「噗/钝响」，叠加颗粒感的砂砾摩擦，
-    再用一层很短的宽带爆冲模拟刀口切开的瞬间。
+    铲子铲进沙土 —— 沙沙的颗粒感。
+
+    沙子和泥土的区别
+      泥土：有「噗」的闷响，低频为主
+      沙子：几乎没有低频，全是无数细颗粒互相摩擦的中高频沙沙声
+
+    所以这一版：
+      1. 去掉低频正弦主体 —— 沙子不该有「咚」
+      2. 主体是 1.5~7kHz 的带通噪声
+      3. 关键：用随机脉冲调制，制造「一颗颗沙粒」的颗粒感，
+         而不是一片平滑的噪声
+      4. 短促（0.22 秒），快速衰减
     """
     n = int(SR * dur)
     t = np.arange(n) / SR
 
-    # 1) 低频土体冲击：阻尼正弦，模拟土块断裂的闷响
-    f0 = 95.0 / hardness
-    body = np.sin(2 * np.pi * f0 * t) * np.exp(-t * 18.0)
-    body += 0.45 * np.sin(2 * np.pi * f0 * 1.9 * t) * np.exp(-t * 26.0)
+    # ---- 包络：起音稍快（15ms），然后自然衰减 ----
+    attack = 0.015 / hardness
+    rise = 1.0 - np.exp(-t / attack)
+    fall = np.exp(-t * 16.0)
+    env = rise * fall
 
-    # 2) 砂砾摩擦：带通噪声，包络稍慢
-    g = bandpass(noise(n, seed), 900 / hardness, 5200 / hardness, 2)
-    grit_env = env_ad(n, 0.015, 1.6) * (1.0 + 0.6 * np.exp(-t * 7.0))
-    grit_layer = g * grit_env * grit
+    # ---- 沙粒颗粒：随机脉冲序列 ----
+    #
+    # 这是「沙沙」和「嘶嘶」的分界。
+    # 纯噪声听起来是平滑的「嘶——」，像电流；
+    # 沙子是无数颗粒在响，应该是一串细碎的「嚓嚓嚓」。
+    #
+    # 做法：生成一串随机间隔的极短脉冲（每颗沙粒一次），
+    # 用它去调制噪声，就得到颗粒感。
+    rng = np.random.default_rng(seed + 501)
+    grain_mod = np.zeros(n)
+    i = 0
+    while i < n:
+        # 每颗沙粒：
+        #   位置随机散布，幅度随机（有的大有的小）
+        pos = i + int(rng.integers(0, max(1, int(SR * 0.003))))
+        if pos >= n:
+            break
+        amp = rng.uniform(0.35, 1.0)
+        # 颗粒本身的衰减：极短，1~3ms
+        grain_len = int(SR * rng.uniform(0.001, 0.003))
+        g_t = np.arange(min(grain_len, n - pos)) / SR
+        grain_mod[pos:pos + len(g_t)] += amp * np.exp(-g_t * 900.0)
+        # 下一颗沙粒间隔 2~12ms，决定沙沙的密度
+        i = pos + int(SR * rng.uniform(0.002, 0.012))
 
-    # 3) 切入瞬间的爆冲：极短宽带噪声
-    crack = noise(n, seed + 77) * np.exp(-t * 120.0) * 0.35
+    # ---- 主体：中高频噪声（沙子的频段）----
+    # 沙子摩擦的能量集中在 1.5k~5k 这一段。
+    # 之前放到 7kHz 太高了，hi>7k 占到 45%，听起来是「嘶——」的电流声，
+    # 不是「沙沙」。上限压到 5kHz，再用 4 阶低通兜住。
+    sand = bandpass(noise(n, seed), 1500 / hardness, 5000 / hardness, 2)
+    sand = highpass(sand, 1200 / hardness, 2)   # 削掉低频，确保没有闷响
+    sand = lowpass(sand, 5200 / hardness, 4)    # 削掉极高频，去掉「嘶」的成分
 
-    x = body * 0.85 + grit_layer + crack
+    # ---- 把颗粒感叠上去 ----
+    # 颗粒调制：基础噪声 + 沙粒脉冲，两者相乘
+    # grain 参数控制颗粒强度，1.0 是默认
+    modulation = 0.45 + 0.55 * np.clip(grain_mod * 2.2, 0.0, 1.0) * grain
+    sand_layer = sand * env * modulation * 1.15
+
+    # ---- 极轻的低频垫底 ----
+    # 只给一点点「铲子压进土里」的重量感，
+    # 幅度很小，不能盖过沙沙声（沙子本来就没多少低频）
+    f0 = 120.0 / hardness
+    body = np.sin(2 * np.pi * f0 * t) * env * 0.10
+
+    x = sand_layer + body
     return x
 
 
@@ -261,10 +310,11 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     print("生成音效到: %s" % os.path.normpath(OUT))
 
-    # 挖土：3 个变体，硬度和颗粒度都不同，随机播放时不会像重复
-    save("dig_soil_1", dig_soil(seed=11, hardness=1.00, grit=0.60))
-    save("dig_soil_2", dig_soil(seed=22, hardness=1.35, grit=0.80))
-    save("dig_soil_3", dig_soil(seed=33, hardness=0.78, grit=0.42, dur=0.62))
+    # 挖土（沙土）：3 个变体，颗粒密度和粗细不同，随机播放不会像重复。
+    # 时长 0.18~0.24 秒，参考 MC 那种一下就没的手感。
+    save("dig_soil_1", dig_soil(seed=11, hardness=1.00, grain=1.00, dur=0.22))
+    save("dig_soil_2", dig_soil(seed=22, hardness=1.25, grain=1.35, dur=0.20))
+    save("dig_soil_3", dig_soil(seed=33, hardness=0.90, grain=0.75, dur=0.24))
 
     # 刷子：2 个变体
     save("brush_soil_1", brush_soil(seed=44))

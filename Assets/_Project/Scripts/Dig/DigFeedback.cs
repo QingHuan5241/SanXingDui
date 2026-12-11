@@ -28,7 +28,11 @@ namespace SanXingDui.Dig
         [Header("音效")]
         public AudioSource audioSource;
         public AudioClip[] digClips;
-        public float minSoundInterval = 0.05f;
+
+        [Tooltip("两次挖土音的最小间隔（秒）。\n" +
+                 "0.05 秒等于每秒播 20 次，连绵不断会很吵；\n" +
+                 "0.22 秒大约每秒 4~5 下，接近一铲一铲的节奏。")]
+        public float minSoundInterval = 0.22f;
 
         float _lastSoundTime;
 
