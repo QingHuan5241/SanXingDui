@@ -43,6 +43,15 @@ namespace SanXingDui.Dig
         [Tooltip("离开文物多久后进度清零（秒）。短暂移开不会前功尽弃")]
         public float resetDelay = 0.6f;
 
+        [Header("音效")]
+        public AudioSource audioSource;
+
+        [Tooltip("刷土音。可以放多个，播放时随机选一个")]
+        public AudioClip[] brushClips;
+
+        [Tooltip("两次刷土音的最小间隔（秒）。太小会糊成一片")]
+        public float minSoundInterval = 0.12f;
+
         [Header("调试")]
         public bool drawDebug = false;
 
@@ -222,6 +231,8 @@ namespace SanXingDui.Dig
 
             _progress += move * cleanRatePerMeter;
 
+            PlayBrushSound(c);
+
             // 浮土模型随进度逐渐下沉、变浅，给出「快刷完了」的反馈
             art.SetOverburdenProgress(Mathf.Clamp01(_progress));
 
@@ -235,6 +246,27 @@ namespace SanXingDui.Dig
 
             if (drawDebug) Debug.DrawRay(c, Vector3.up * 0.3f, Color.cyan);
         }
+
+        /// <summary>
+        /// 刷土音。
+        ///
+        /// 按最小间隔播放：刷动是连续的，每帧都响会糊成噪音。
+        /// 音调和音量带一点随机，避免听起来像循环播放。
+        /// </summary>
+        void PlayBrushSound(Vector3 point)
+        {
+            if (audioSource == null || brushClips == null || brushClips.Length == 0) return;
+            if (Time.time - _lastBrushSoundTime < minSoundInterval) return;
+
+            _lastBrushSoundTime = Time.time;
+
+            audioSource.transform.position = point;
+            audioSource.pitch = Random.Range(0.92f, 1.08f);
+            audioSource.PlayOneShot(brushClips[Random.Range(0, brushClips.Length)],
+                                    Random.Range(0.5f, 0.75f));
+        }
+
+        float _lastBrushSoundTime = -99f;
 
         void ClearArtifact(SoilLayer soil, Artifact art)
         {

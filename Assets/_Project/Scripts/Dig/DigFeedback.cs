@@ -3,14 +3,13 @@ using UnityEngine;
 namespace SanXingDui.Dig
 {
     /// <summary>
-    /// 铲土反馈：土屑粒子 + 音效 + 装满提示。
-    /// 订阅 ShovelBlade.OnScooped 与 DigTool.OnBecameFull，不改动切削逻辑。
+    /// 铲土反馈：土屑粒子 + 音效。
+    /// 订阅 ShovelBlade.OnScooped，不改动切削逻辑。
     /// </summary>
     public class DigFeedback : MonoBehaviour
     {
         [Header("绑定")]
         public ShovelBlade blade;
-        public DigTool digTool;
 
         [Header("粒子")]
         public ParticleSystem dirtParticles;
@@ -36,13 +35,11 @@ namespace SanXingDui.Dig
         void Reset()
         {
             blade = GetComponent<ShovelBlade>();
-            digTool = GetComponent<DigTool>();
         }
 
         void Awake()
         {
             if (blade == null) blade = GetComponent<ShovelBlade>();
-            if (digTool == null) digTool = GetComponent<DigTool>();
             if (dirtParticles == null) dirtParticles = CreateDefaultParticles();
             if (audioSource == null) audioSource = GetComponent<AudioSource>();
         }
@@ -50,13 +47,11 @@ namespace SanXingDui.Dig
         void OnEnable()
         {
             if (blade != null) blade.OnScooped += HandleScooped;
-            if (digTool != null) digTool.OnBecameFull += HandleFull;
         }
 
         void OnDisable()
         {
             if (blade != null) blade.OnScooped -= HandleScooped;
-            if (digTool != null) digTool.OnBecameFull -= HandleFull;
         }
 
         void HandleScooped(Vector3 point, float volume)
@@ -67,15 +62,6 @@ namespace SanXingDui.Dig
 
             Emit(point, count);
             PlaySound(point);
-        }
-
-        void HandleFull()
-        {
-            if (audioSource != null && digClips != null && digClips.Length > 0)
-            {
-                audioSource.pitch = 0.7f;
-                audioSource.PlayOneShot(digClips[Random.Range(0, digClips.Length)], 0.45f);
-            }
         }
 
         void Emit(Vector3 point, int count)

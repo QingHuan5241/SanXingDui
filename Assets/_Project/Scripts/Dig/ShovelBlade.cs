@@ -456,13 +456,12 @@ namespace SanXingDui.Dig
 
         /// <summary>
         /// 铲斗是否允许继续铲。
-        /// 现在不设容量限制，永远返回 true；保留这个方法是为了以后
-        /// 如果需要「倒土中禁止铲」之类的临时状态，有地方可挂。
+        /// 不设容量限制，永远返回 true；保留这个方法是为了以后
+        /// 如果需要「某种临时状态禁止铲」，有地方可挂。
         /// </summary>
         bool CanDigNow()
         {
-            if (digTool == null) return true;
-            return !digTool.IsDumping;      // 只有倒土过程中不能铲
+            return true;
         }
 
         void Process(Vector3 tip)
@@ -607,9 +606,6 @@ namespace SanXingDui.Dig
             LastHitPoint = new Vector3(centerXZ.x, surfaceY + 0.01f, centerXZ.z);
             LastFrameDug = true;
             LastFrameVolume = removed;
-
-            // 装载量只用于 UI 显示，不再影响能否继续铲
-            if (digTool != null) digTool.AddLoad(removed);
 
             // 传给粒子/音效的必须是「铲头真正切到土的那个点」：
             //   XZ 用铲面中心，Y 用这一刀削到的底面高度。
