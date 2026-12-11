@@ -116,6 +116,53 @@ public static class BuildDigSiteEnvironment
 
     const string SoilTexDir = "Assets/_Project/Art/Textures/Soil/";
 
+    /// <summary>
+    /// 用项目自带的 SanXingDui/VertexColorLit 做材质。
+    /// 这个 shader 会把顶点色乘到贴图上，用来做「同一片地形上
+    /// 不同区域换色调」这类过渡，Standard 做不到。
+    /// </summary>
+    static Material MatTexturedVC(string key, Color tint, string albedoPath, string normalPath,
+                                  float smooth = 0.05f, float tiling = 1f)
+    {
+        if (_mats.TryGetValue(key, out var m)) return m;
+
+        var path = MatDir + "/" + key + ".mat";
+        m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (m == null)
+        {
+            var sh = Shader.Find("SanXingDui/VertexColorLit");
+            if (sh == null) sh = Shader.Find("Standard");
+            m = new Material(sh);
+            AssetDatabase.CreateAsset(m, path);
+        }
+
+        if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
+        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smooth);
+        if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+        // 顶点色要完整生效，别让 AO 之类的把它压掉
+        if (m.HasProperty("_AoStrength")) m.SetFloat("_AoStrength", 0f);
+
+        var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>(albedoPath);
+        if (albedo != null)
+        {
+            m.SetTexture("_MainTex", albedo);
+            m.SetTextureScale("_MainTex", new Vector2(tiling, tiling));
+        }
+
+        var nrm = AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath);
+        if (nrm != null && m.HasProperty("_BumpMap"))
+        {
+            m.SetTexture("_BumpMap", nrm);
+            m.EnableKeyword("_NORMALMAP");
+            m.SetTextureScale("_BumpMap", new Vector2(tiling, tiling));
+            m.SetFloat("_BumpScale", 1.0f);
+        }
+
+        EditorUtility.SetDirty(m);
+        _mats[key] = m;
+        return m;
+    }
+
     // ---------------- 图元辅助 ----------------
 
     static Transform _root;
@@ -240,15 +287,17 @@ public static class BuildDigSiteEnvironment
             SoilTexDir + "grass_a_albedo.jpg", SoilTexDir + "grass_a_normal.png",
             0.03f, 1.0f);
 
-        // 远景丘陵：用 mossy cliff，远看有植被的层次
-        var hillMat = MatTextured("Hill_Far_Tex", new Color(0.70f, 0.76f, 0.62f),
+        // 远景丘陵：用 mossy cliff 贴图，但要走项目的顶点色着色器 ——
+        // 地形环用顶点色做「近处褐土 → 远处青绿」的过渡，
+        // Standard 不读顶点色，只有 SanXingDui/VertexColorLit 会读。
+        var hillMat = MatTexturedVC("Hill_Terrain_VC", new Color(1f, 1f, 1f),
             SoilTexDir + "cliff_mossy_albedo.jpg", SoilTexDir + "cliff_mossy_normal.png",
             0.03f, 2.0f);
 
         sb.AppendLine("材质就绪: " + _mats.Count + " 个（其中 4 个带 PBR 贴图）");
 
         // ---- 地面：GroundFrame 原本是纯色 Standard，像一块灰板 ----
-        ApplyGroundTexture(sb);
+        ExpandGround(sb);
 
         // ---- 各部分 ----
         BuildBoundary(sb, woodDark, ropeMat);
@@ -269,28 +318,83 @@ public static class BuildDigSiteEnvironment
         sb.AppendLine("Environment 下子物体数: " + _root.childCount);
     }
 
-    // ---------------- 0. 给地面加贴图 ----------------
-
     /// <summary>
-    /// GroundFrame 原来是纯色 Standard 材质，60x60 的世界里就是一块灰板。
-    /// 这里换成 grass_soil 贴图（草地夹着裸土），
-    /// 并按 80 米 / 8 米一铺的密度做平铺，近看有颗粒、远看不重复。
+    /// 把 GroundFrame 的网格放大。
+    ///
+    /// 原来 GroundFrame 是 80x80，从中心到边缘只有 40 米。
+    /// 但远景地形环要铺到 68 米、山脊在 95 米 ——
+    /// 原来的地面根本兜不住，会露出一圈空白。
+    ///
+    /// 这里直接替换成 240x240 的平板（中心不变），
+    /// 远到远超最外层的山脊，玩家怎么走都不会看到边界。
+    /// 地面本身仍然用 grass_soil 贴图，按 8 米一铺。
     /// </summary>
-    static void ApplyGroundTexture(StringBuilder sb)
+    static void ExpandGround(StringBuilder sb)
     {
         var ground = GameObject.Find("GroundFrame");
         if (ground == null) { sb.AppendLine("  ✗ 找不到 GroundFrame"); return; }
 
-        var r = ground.GetComponent<Renderer>();
-        if (r == null) { sb.AppendLine("  ✗ GroundFrame 没有 Renderer"); return; }
+        const float size = 240f;
 
-        // 地面是 80x80，贴图按 8 米一块铺，视觉上 tiling = 10
+        // 造一个只有顶面的平板（4 个顶点，2 个三角形）
+        var verts = new List<Vector3>
+        {
+            new Vector3(-size * 0.5f, 0f, -size * 0.5f),
+            new Vector3( size * 0.5f, 0f, -size * 0.5f),
+            new Vector3( size * 0.5f, 0f,  size * 0.5f),
+            new Vector3(-size * 0.5f, 0f,  size * 0.5f),
+        };
+
+        // UV 按米展开，tiling 在材质里控制
+        var uvs = new List<Vector2>
+        {
+            new Vector2(0f, 0f), new Vector2(size, 0f),
+            new Vector2(size, size), new Vector2(0f, size),
+        };
+
+        var tris = new List<int> { 0, 2, 1, 0, 3, 2 };
+
+        // 关键：Mesh 必须存成资源文件！
+        //
+        // 直接 new Mesh() 赋给 MeshFilter.sharedMesh 只在内存里有效，
+        // 保存场景时引用指向一个「无资产」的对象，重开工程后失效，
+        // 网格退回原来的 80x80。之前地面一直没变大就是这个原因。
+        var mesh = new Mesh();
+        mesh.name = "GroundPlane_240";
+        mesh.SetVertices(verts);
+        mesh.SetUVs(0, uvs);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        mesh.RecalculateTangents();
+        mesh.RecalculateBounds();
+
+        mesh = SaveMeshAsset(mesh, "GroundPlane_240");
+
+        var mf = ground.GetComponent<MeshFilter>();
+        if (mf != null)
+        {
+            mf.sharedMesh = mesh;
+            // 必须标脏，否则场景保存时不会把新的网格引用写进 .scene
+            EditorUtility.SetDirty(mf);
+        }
+
+        // 网格已经换成 240x240，物体的 transform 缩放要归位，
+        // 否则会和原来的缩放叠乘。
+        ground.transform.position = new Vector3(2.5f, 0f, 2.5f);
+        ground.transform.localScale = Vector3.one;
+
+        var mc = ground.GetComponent<MeshCollider>();
+        if (mc != null) mc.sharedMesh = mesh;
+
+        // 地面材质：tiling 按米数算，240/8 = 30
         var groundMat = MatTextured("Ground_GrassSoil", new Color(0.90f, 0.84f, 0.74f),
             SoilTexDir + "grass_soil_albedo.jpg", SoilTexDir + "grass_soil_normal.png",
-            0.02f, 10f);
+            0.02f, 30f);
 
-        r.sharedMaterial = groundMat;
-        sb.AppendLine("地面: 换成 grass_soil PBR 贴图，tiling 10（约 8 米一铺）");
+        var r = ground.GetComponent<Renderer>();
+        if (r != null) r.sharedMaterial = groundMat;
+
+        sb.AppendLine($"地面: 扩大到 {size}x{size}，grass_soil 贴图 30 铺");
     }
 
     // ---------------- 1. 场地边界：木桩 + 工程绳 ----------------
@@ -341,35 +445,275 @@ public static class BuildDigSiteEnvironment
 
     // ---------------- 2. 堆土（挖出来的土）----------------
 
+    /// <summary>
+    /// 堆土。
+    ///
+    /// 原来用两个压扁的 Unity 球体叠加 —— 球面完全光滑、贴图被拉伸，
+    /// 看起来像几个扁平的褐色甜甜圈，非常假。
+    /// 真实挖出来的土是不规则的丘，边缘参差不齐。
+    ///
+    /// 这里改成程序化生成网格：
+    ///   - 径向网格 + 多层噪声位移，轮廓不规则
+    ///   - 高度用 pow 曲线，中间圆滑、边缘落到地面
+    ///   - UV 按世界米数展开，贴图不会被拉伸
+    ///   - 底部再散一些土块，打破过于干净的形状
+    /// </summary>
     static void BuildSpoilPiles(StringBuilder sb, Material soil)
     {
         var g = new GameObject("SpoilPiles");
         g.transform.SetParent(_root, false);
 
-        // 放在探方西侧，避开玩家出生点和传送门
-        var spots = new[]
-        {
-            new { p = new Vector3(-3.6f, 0f, 3.6f), r = 1.25f, h = 0.55f },
-            new { p = new Vector3(-5.0f, 0f, 1.6f), r = 0.95f, h = 0.42f },
-            new { p = new Vector3(-3.2f, 0f, 5.8f), r = 0.80f, h = 0.35f },
-            new { p = new Vector3(-6.2f, 0f, 4.4f), r = 0.70f, h = 0.30f },
-        };
+        // 主土堆在探方西南侧，做成几个交叠的丘连成一片，
+        // 比孤零零一个圆包更像「堆出来的土」。
+        MakeSpoilMound(g.transform, "Heap_Main", new Vector3(-2.9f, 0f, 3.2f), 2.15f, 0.95f, 1101);
+        MakeSpoilMound(g.transform, "Heap_B", new Vector3(-3.9f, 0f, 1.9f), 1.55f, 0.70f, 2203);
+        MakeSpoilMound(g.transform, "Heap_C", new Vector3(-2.1f, 0f, 5.0f), 1.35f, 0.58f, 3307);
 
-        int i = 0;
-        foreach (var s in spots)
-        {
-            // 用压扁的球做土堆，再叠一小堆碎土
-            var m = Sphere(g.transform, "SpoilPile_" + i, s.p + Vector3.up * (s.h * 0.35f),
-                           new Vector3(s.r * 2f, s.h, s.r * 2f), soil);
-            NoCollider(m);
+        // 一小堆单独的，位置偏一点，避免看起来排成一行
+        MakeSpoilMound(g.transform, "Heap_Small", new Vector3(-4.3f, 0f, 4.9f), 0.92f, 0.36f, 4409);
 
-            var m2 = Sphere(g.transform, "SpoilTop_" + i, s.p + Vector3.up * (s.h * 0.85f),
-                            new Vector3(s.r * 1.1f, s.h * 0.5f, s.r * 1.1f), soil);
-            NoCollider(m2);
-            i++;
+        // 底部散落的小土块
+        ScatterClods(g.transform, soil);
+
+        sb.AppendLine("堆土: 4 座不规则土丘 + 底部碎土块");
+    }
+
+    static void MakeSpoilMound(Transform parent, string name, Vector3 pos, float radius, float height, int seed)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+
+        var mesh = BuildMoundMesh(radius, height, seed, 44, 14);
+
+        // Mesh 存成资源，否则场景保存后引用失效、土丘会消失
+        mesh = SaveMeshAsset(mesh, "SpoilMound_" + name);
+
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = _mats["Soil_Spoil_Tex"];
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+        mr.receiveShadows = true;
+
+        // 土丘有碰撞，玩家走近不会穿进去
+        var mc = go.AddComponent<MeshCollider>();
+        mc.sharedMesh = mesh;
+    }
+
+    /// <summary>
+    /// 把运行时生成的 Mesh 存成资源文件，并返回「资源上的那一个」。
+    ///
+    /// 不存成资源的话，场景里记录的只是一个内存对象的引用，
+    /// 重开工程或重新导入后变成 null，物体直接不可见 ——
+    /// 之前地面一直没变大、地形环会消失，都是这个原因。
+    ///
+    /// 注意不能先 DeleteAsset 再 CreateAsset：
+    /// 删资源会让场景里已有的 MeshFilter 指向已销毁对象，
+    /// 之后即使重新建同名资源也接不回去。
+    /// 资源已存在时改成原地覆写顶点数据。
+    /// </summary>
+    static Mesh SaveMeshAsset(Mesh mesh, string assetName)
+    {
+        var path = "Assets/_Project/Art/Environment/" + assetName + ".asset";
+        var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+
+        if (existing == null)
+        {
+            mesh.name = assetName;
+            AssetDatabase.CreateAsset(mesh, path);
+            AssetDatabase.SaveAssets();
+            return mesh;
         }
 
-        sb.AppendLine($"堆土: {spots.Length} 处");
+        // 原地覆写：保留同一个资源对象和它的 GUID，
+        // 场景里的引用才不会断。
+        existing.Clear();
+        existing.name = assetName;
+        existing.SetVertices(mesh.vertices);
+        existing.SetUVs(0, mesh.uv);
+        if (mesh.colors != null && mesh.colors.Length == mesh.vertexCount)
+            existing.SetColors(mesh.colors);
+        if (mesh.normals != null && mesh.normals.Length == mesh.vertexCount)
+            existing.SetNormals(mesh.normals);
+        existing.SetTriangles(mesh.triangles, 0);
+        existing.RecalculateNormals();
+        existing.RecalculateTangents();
+        existing.RecalculateBounds();
+        EditorUtility.SetDirty(existing);
+        AssetDatabase.SaveAssets();
+
+        Object.DestroyImmediate(mesh);
+        return existing;
+    }
+
+    /// <summary>
+    /// 生成一个不规则土丘网格。
+    ///
+    /// 结构：中心点 + 若干同心环。
+    ///   ring 0 是中心（最高）
+    ///   ring / rings 从 0 到 1，越外圈越低
+    ///
+    /// 三个噪声来源：
+    ///   1. 半径抖动 —— 边缘不是完美圆
+    ///   2. 高度抖动 —— 表面有起伏
+    ///   3. 轮廓 pow 曲线 —— 中间浑圆、边缘平缓落地
+    /// </summary>
+    static Mesh BuildMoundMesh(float radius, float height, int seed, int segments, int rings)
+    {
+        var rng = new System.Random(seed);
+        float ox = (float)rng.NextDouble() * 500f;
+        float oy = (float)rng.NextDouble() * 500f;
+
+        var verts = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var tris = new List<int>();
+
+        // ---- 中心点 ----
+        // 中心略微起伏，不要是个尖
+        float cH = height * (0.88f + 0.24f * Mathf.PerlinNoise(ox, oy));
+        verts.Add(new Vector3(0f, cH, 0f));
+        uvs.Add(new Vector2(0f, 0f));
+
+        // ---- 同心环 ----
+        for (int ring = 1; ring <= rings; ring++)
+        {
+            float t = ring / (float)rings;
+
+            for (int seg = 0; seg < segments; seg++)
+            {
+                float ang = seg / (float)segments * Mathf.PI * 2f;
+                float cx = Mathf.Cos(ang);
+                float cz = Mathf.Sin(ang);
+
+                // 1) 半径抖动：让边缘不规则
+                //    用两个不同频率的噪声叠，避免出现规则的波浪
+                float n1 = Mathf.PerlinNoise(cx * 1.7f + ox, cz * 1.7f + oy);
+                float n2 = Mathf.PerlinNoise(cx * 4.3f + ox + 31f, cz * 4.3f + oy + 17f);
+                float rJitter = 0.80f + 0.30f * (n1 * 0.6f + n2 * 0.4f);
+
+                float rr = radius * t * rJitter;
+
+                // 2) 高度轮廓：pow 让顶部圆滑，边缘平缓
+                float profile = Mathf.Pow(1f - t, 1.55f);
+                float h = height * profile;
+
+                // 3) 表面起伏：越靠外越明显（顶部已经很高，不需要太多）
+                float n3 = Mathf.PerlinNoise(cx * 2.6f + ox + 91f, cz * 2.6f + oy + 53f);
+                h += height * 0.22f * (n3 - 0.5f) * Mathf.Lerp(0.4f, 1.0f, t);
+
+                // 最外圈压到地面以下一点，避免看到悬空的边
+                if (ring == rings) h = -0.03f;
+
+                float wx = cx * rr;
+                float wz = cz * rr;
+                verts.Add(new Vector3(wx, h, wz));
+
+                // UV 用世界米数展开（每 2 米一铺），贴图不会拉伸
+                uvs.Add(new Vector2(wx / 2.0f, wz / 2.0f));
+            }
+        }
+
+        // ---- 三角形：中心扇形 ----
+        for (int seg = 0; seg < segments; seg++)
+        {
+            int cur = 1 + seg;
+            int next = 1 + (seg + 1) % segments;
+            tris.Add(0); tris.Add(next); tris.Add(cur);
+        }
+
+        // ---- 三角形：环与环之间 ----
+        for (int ring = 1; ring < rings; ring++)
+        {
+            int baseA = 1 + (ring - 1) * segments;
+            int baseB = 1 + ring * segments;
+
+            for (int seg = 0; seg < segments; seg++)
+            {
+                int s0 = seg;
+                int s1 = (seg + 1) % segments;
+
+                int a = baseA + s0;
+                int b = baseA + s1;
+                int c = baseB + s0;
+                int d = baseB + s1;
+
+                // 两个三角形拼一个四边形
+                tris.Add(a); tris.Add(d); tris.Add(c);
+                tris.Add(a); tris.Add(b); tris.Add(d);
+            }
+        }
+
+        var mesh = new Mesh();
+        mesh.name = "SpoilMound";
+        mesh.SetVertices(verts);
+        mesh.SetUVs(0, uvs);
+        mesh.SetTriangles(tris, 0);
+
+        // 判断绕序：如果第一个三角形的法线朝下，整体反过来。
+        // 这样不用手推缠绕方向，也不怕以后改顶点生成顺序。
+        if (tris.Count >= 3)
+        {
+            var p0 = verts[tris[0]];
+            var p1 = verts[tris[1]];
+            var p2 = verts[tris[2]];
+            var nrm = Vector3.Cross(p1 - p0, p2 - p0);
+            if (nrm.y < 0f)
+            {
+                for (int i = 0; i < tris.Count; i += 3)
+                {
+                    int tmp = tris[i + 1];
+                    tris[i + 1] = tris[i + 2];
+                    tris[i + 2] = tmp;
+                }
+                mesh.SetTriangles(tris, 0);
+            }
+        }
+
+        mesh.RecalculateNormals();
+        mesh.RecalculateTangents();
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    /// <summary>土堆脚边散落的小土块，打破过于干净的轮廓。</summary>
+    static void ScatterClods(Transform parent, Material soil)
+    {
+        var rng = new System.Random(7788);
+        var g = new GameObject("Clods");
+        g.transform.SetParent(parent, false);
+
+        // 围着四个土丘的底边撒
+        var centers = new[]
+        {
+            new { c = new Vector3(-2.9f, 0f, 3.2f), r = 2.0f },
+            new { c = new Vector3(-3.9f, 0f, 1.9f), r = 1.5f },
+            new { c = new Vector3(-2.1f, 0f, 5.0f), r = 1.3f },
+            new { c = new Vector3(-4.3f, 0f, 4.9f), r = 0.9f },
+        };
+
+        foreach (var cc in centers)
+        {
+            int n = 7 + rng.Next(4);
+            for (int i = 0; i < n; i++)
+            {
+                float ang = (float)(rng.NextDouble() * System.Math.PI * 2);
+                float rad = cc.r * (0.82f + (float)rng.NextDouble() * 0.45f);
+                float x = cc.c.x + Mathf.Cos(ang) * rad;
+                float z = cc.c.z + Mathf.Sin(ang) * rad;
+
+                float s = 0.10f + (float)rng.NextDouble() * 0.16f;
+
+                // 土块用低多边形球，随机压扁 + 旋转，看起来像结块的土
+                var clod = Sphere(g.transform, "Clod", new Vector3(x, s * 0.32f, z),
+                                  new Vector3(s * 2f, s * 1.1f, s * 1.7f), soil);
+                clod.transform.localRotation = Quaternion.Euler(
+                    (float)(rng.NextDouble() * 40f) - 20f,
+                    (float)(rng.NextDouble() * 360f),
+                    (float)(rng.NextDouble() * 40f) - 20f);
+                NoCollider(clod);
+            }
+        }
     }
 
     // ---------------- 3. 工作区：工具箱、散落工具、水桶 ----------------
@@ -708,36 +1052,242 @@ public static class BuildDigSiteEnvironment
         sb.AppendLine($"散落物: {rocks} 块石头 + {tufts} 丛草");
     }
 
-    // ---------------- 8. 远景丘陵 ----------------
+    // ---------------- 8. 远景地形 ----------------
 
+    /// <summary>
+    /// 远景。
+    ///
+    /// 之前是 6 个缩放球体排成半圈 —— 每个都是光溜溜的半球，
+    /// 贴图被拉伸，看起来像绿色的肥皂泡。那不是「地形」，
+    /// 只是把球拉扁了摆在那里。
+    ///
+    /// 真实场景的远景是两层：
+    ///   1. 近处一圈地形环：连续升起的地面，把场地围起来，
+    ///      有起伏但不是一个个独立物体
+    ///   2. 远处山脊剪影：一条连续的、有高低起伏的长条，
+    ///      配合雾看起来是远处的山
+    ///
+    /// 这里两层都程序化生成网格，不是图元拼的。
+    /// </summary>
     static void BuildHills(StringBuilder sb, Material hillMat)
     {
-        var g = new GameObject("FarHills");
+        var g = new GameObject("FarTerrain");
         g.transform.SetParent(_root, false);
 
-        // 放在半径 28~34 米处（地面 80x80 能兜住），配合雾做出纵深
-        var spots = new[]
-        {
-            new { x = 2.5f,  z = 33f,  w = 26f, h = 3.4f },
-            new { x = -25f,  z = 24f,  w = 20f, h = 2.6f },
-            new { x = 31f,   z = 20f,  w = 18f, h = 2.2f },
-            new { x = -26f,  z = -17f, w = 19f, h = 2.4f },
-            new { x = 29f,   z = -22f, w = 17f, h = 2.0f },
-            new { x = 2.5f,  z = -33f, w = 24f, h = 2.8f },
-        };
+        BuildTerrainRing(g.transform, hillMat);
+        BuildRidgeSilhouette(g.transform, hillMat);
 
-        int i = 0;
-        foreach (var s in spots)
+        sb.AppendLine("远景: 地形环 + 山脊剪影（均为程序化网格）");
+    }
+
+    /// <summary>
+    /// 地形环：一圈从地面缓慢升起的坡。
+    ///
+    /// 做法是从半径 inner 到 outer 的一圈环带网格，
+    /// 高度随半径上升（越远越高），再叠两层噪声做出起伏。
+    /// 关键点：
+    ///   - 内圈高度为 0，和 GroundFrame 无缝衔接，不会看到接缝
+    ///   - 高度用平滑曲线，不是直线上升，看起来像缓坡
+    ///   - 噪声让坡面有起伏，不是完美的圆锥
+    /// </summary>
+    static void BuildTerrainRing(Transform parent, Material mat)
+    {
+        const float cx = 2.5f, cz = 2.5f;
+        // 内圈从 24 米开始（场地边界才 7.5 米，留足缓冲），
+        // 外圈 100 米 —— 配合 240x240 的地面完全兜得住。
+        const float inner = 24f;
+        const float outer = 100f;
+        const int segs = 128;
+        const int rings = 16;
+
+        var verts = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var colors = new List<Color>();
+        var tris = new List<int>();
+
+        for (int ring = 0; ring <= rings; ring++)
         {
-            var hill = Sphere(g.transform, "Hill_" + i,
-                new Vector3(s.x, -s.h * 0.25f, s.z),
-                new Vector3(s.w, s.h, s.w * 0.8f), hillMat);
-            hill.transform.localRotation = Quaternion.Euler(0f, i * 37f, 0f);
-            NoCollider(hill);
-            i++;
+            float rt = ring / (float)rings;
+            float radius = Mathf.Lerp(inner, outer, rt);
+
+            // 高度曲线：从 0 平滑升到最大
+            float baseH = Mathf.Pow(rt, 1.7f) * 15f;
+
+            for (int seg = 0; seg <= segs; seg++)
+            {
+                float ang = seg / (float)segs * Mathf.PI * 2f;
+                float cs = Mathf.Cos(ang);
+                float sn = Mathf.Sin(ang);
+
+                float n1 = Mathf.PerlinNoise(cs * 1.6f + 11.3f, sn * 1.6f + 7.9f);
+                float n2 = Mathf.PerlinNoise(cs * 5.2f + 41.7f, sn * 5.2f + 23.1f);
+                float n3 = Mathf.PerlinNoise(cs * 2.9f + 71.1f, sn * 2.9f + 83.7f);
+
+                float relief = Mathf.Lerp(0f, 8f, rt);
+                float h = baseH + (n1 - 0.5f) * relief * 1.5f
+                                + (n2 - 0.5f) * relief * 0.45f;
+
+                // 内圈强制贴地，和 GroundFrame 严丝合缝
+                if (ring == 0) h = 0f;
+
+                float x = cx + cs * radius;
+                float z = cz + sn * radius;
+
+                verts.Add(new Vector3(x, h, z));
+                uvs.Add(new Vector2(x / 12f, z / 12f));
+
+                // 顶点色：内圈和地面同色（褐土），
+                // 往外逐渐过渡到带草的青绿，远处最绿。
+                // 这样内圈接缝处颜色和 GroundFrame 一致，
+                // 不会出现一条突兀的分界线。
+                Color soilCol = new Color(0.90f, 0.84f, 0.74f);   // 和地面 tint 一致
+                Color grassCol = new Color(0.62f, 0.74f, 0.52f);  // 带草的青绿
+                float blend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(rt / 0.45f));
+                Color vc = Color.Lerp(soilCol, grassCol, blend);
+
+                // 噪声再微调一下，避免整片颜色完全均匀
+                float tint = 0.94f + 0.12f * n3;
+                vc.r *= tint; vc.g *= tint; vc.b *= tint;
+                vc.a = 1f;
+
+                colors.Add(vc);
+            }
         }
 
-        sb.AppendLine($"远景丘陵: {spots.Length} 座");
+        int stride = segs + 1;
+        for (int ring = 0; ring < rings; ring++)
+        {
+            for (int seg = 0; seg < segs; seg++)
+            {
+                int a = ring * stride + seg;
+                int b = a + 1;
+                int c = (ring + 1) * stride + seg;
+                int d = c + 1;
+
+                tris.Add(a); tris.Add(c); tris.Add(b);
+                tris.Add(b); tris.Add(c); tris.Add(d);
+            }
+        }
+
+        var mesh = new Mesh();
+        mesh.name = "TerrainRing";
+        mesh.SetVertices(verts);
+        mesh.SetUVs(0, uvs);
+        mesh.SetColors(colors);
+        mesh.SetTriangles(tris, 0);
+        FixWinding(mesh, verts, tris);
+        mesh.RecalculateNormals();
+        mesh.RecalculateTangents();
+        mesh.RecalculateBounds();
+
+        var go = new GameObject("TerrainRing");
+        go.transform.SetParent(parent, false);
+        go.AddComponent<MeshFilter>().sharedMesh = SaveMeshAsset(mesh, "TerrainRing_Mesh");
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = mat;
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+    }
+
+    /// <summary>
+    /// 山脊剪影：在地形环之外再放一圈更远的、更高的起伏带。
+    ///
+    /// 只有正面朝向场地的那一面（不做背面），
+    /// 配合雾就能看出「远处有山」的层次。
+    /// 高度比地形环更高，但因为没有背面，
+    /// 玩家不会走到它后面看到穿帮。
+    /// </summary>
+    static void BuildRidgeSilhouette(Transform parent, Material mat)
+    {
+        const float cx = 2.5f, cz = 2.5f;
+        const float radius = 95f;
+        const int segs = 120;
+
+        var verts = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var tris = new List<int>();
+
+        // 一条竖带：底边在地上，顶边是起伏的山脊线
+        for (int seg = 0; seg <= segs; seg++)
+        {
+            float ang = seg / (float)segs * Mathf.PI * 2f;
+            float cs = Mathf.Cos(ang);
+            float sn = Mathf.Sin(ang);
+
+            float x = cx + cs * radius;
+            float z = cz + sn * radius;
+
+            // 山脊高度：三层噪声叠加，做出连绵起伏
+            float n1 = Mathf.PerlinNoise(cs * 2.1f + 3.3f, sn * 2.1f + 8.7f);
+            float n2 = Mathf.PerlinNoise(cs * 4.7f + 19.1f, sn * 4.7f + 27.3f);
+            float n3 = Mathf.PerlinNoise(cs * 0.9f + 51.7f, sn * 0.9f + 61.1f);
+
+            float ridgeH = 22f + n1 * 26f + n2 * 9f + n3 * 14f;
+
+            // 底边
+            verts.Add(new Vector3(x, -2f, z));
+            uvs.Add(new Vector2(seg / (float)segs * 18f, 0f));
+
+            // 顶边
+            verts.Add(new Vector3(x, ridgeH, z));
+            uvs.Add(new Vector2(seg / (float)segs * 18f, 1f));
+        }
+
+        for (int seg = 0; seg < segs; seg++)
+        {
+            int b0 = seg * 2;
+            int t0 = b0 + 1;
+            int b1 = b0 + 2;
+            int t1 = b0 + 3;
+
+            // 只朝内（朝向场地中心），按顺序给出三角形
+            tris.Add(b0); tris.Add(t0); tris.Add(b1);
+            tris.Add(b1); tris.Add(t0); tris.Add(t1);
+        }
+
+        var mesh = new Mesh();
+        mesh.name = "RidgeSilhouette";
+        mesh.SetVertices(verts);
+        mesh.SetUVs(0, uvs);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+
+        var go = new GameObject("RidgeSilhouette");
+        go.transform.SetParent(parent, false);
+        go.AddComponent<MeshFilter>().sharedMesh = SaveMeshAsset(mesh, "RidgeSilhouette_Mesh");
+
+        var mr = go.AddComponent<MeshRenderer>();
+        // 山脊用偏蓝的暗色，配合雾色，让远处显得更远
+        var ridgeMat = Mat("Ridge_Far", new Color(0.42f, 0.50f, 0.56f), 0.02f);
+        mr.sharedMaterial = ridgeMat;
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+    }
+
+    /// <summary>
+    /// 修正三角形绕序，保证法线朝上。
+    /// 手写面索引很容易搞反，这里用第一个面的法线自动判断并统一翻转。
+    /// </summary>
+    static void FixWinding(Mesh mesh, List<Vector3> verts, List<int> tris)
+    {
+        if (tris.Count < 3) return;
+
+        var p0 = verts[tris[0]];
+        var p1 = verts[tris[1]];
+        var p2 = verts[tris[2]];
+        var nrm = Vector3.Cross(p1 - p0, p2 - p0);
+
+        if (nrm.y < 0f)
+        {
+            for (int i = 0; i < tris.Count; i += 3)
+            {
+                int tmp = tris[i + 1];
+                tris[i + 1] = tris[i + 2];
+                tris[i + 2] = tmp;
+            }
+            mesh.SetTriangles(tris, 0);
+        }
     }
 
     // ---------------- 9. 灯光与雾 ----------------

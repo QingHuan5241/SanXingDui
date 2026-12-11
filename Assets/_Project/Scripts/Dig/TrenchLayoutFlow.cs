@@ -424,12 +424,30 @@ namespace SanXingDui.Dig
             return mesh;
         }
 
+        /// <summary>
+        /// 布方阶段的临时地面材质。
+        ///
+        /// 这块板是防止玩家掉进探方那个洞的，必须和周围地面看起来一样，
+        /// 否则中间会突兀地出现一块灰板。
+        ///
+        /// 做法：直接复用场景里 GroundFrame 的材质。
+        /// 地面可能换过贴图（现在用的是 grass_soil PBR），
+        /// 写死颜色永远跟不上，取现成的材质最稳。
+        /// 找不到再退回纯色。
+        /// </summary>
         static Material MakeTempGroundMaterial()
         {
+            var ground = GameObject.Find("GroundFrame");
+            if (ground != null)
+            {
+                var gr = ground.GetComponent<Renderer>();
+                if (gr != null && gr.sharedMaterial != null)
+                    return gr.sharedMaterial;
+            }
+
             var sh = Shader.Find("Standard");
             var m = new Material(sh) { name = "TempGroundMat" };
-            // 和 GroundFrame 的 groundColor 接近，看起来是同一片地面
-            m.color = new Color(0.36f, 0.32f, 0.25f);
+            m.color = new Color(0.42f, 0.38f, 0.30f);
             return m;
         }
 
