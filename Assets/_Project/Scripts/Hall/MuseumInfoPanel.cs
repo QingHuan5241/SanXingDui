@@ -193,7 +193,11 @@ namespace ArchaeologyMuseum
             var hasCraft = !string.IsNullOrWhiteSpace(data.Craft);
             craftBadgeObject.SetActive(hasCraft);
             if (hasCraft)
-                craftBadgeText.text = $"工艺 · {data.Craft}";
+            {
+                var craftText = data.Craft.Trim();
+                craftBadgeText.text = $"工艺 · {craftText}";
+                craftBadgeText.fontSize = craftText.Length > 22 ? 21 : (craftText.Length > 18 ? 24 : (craftText.Length > 14 ? 27 : 30));
+            }
 
             // Adjust badge layout widths cleanly based on whether craft/period exist
             var periodRect = periodBadgeObject.GetComponent<RectTransform>();
@@ -227,14 +231,14 @@ namespace ArchaeologyMuseum
                 significanceHeaderText.text = "历史意义";
 
                 var totalLen = featureText.Length + significanceText.Length;
-                var bodyFontSize = totalLen > 145 ? 35 : (totalLen > 95 ? 38 : 41);
+                var bodyFontSize = totalLen > 180 ? 31 : (totalLen > 140 ? 34 : (totalLen > 95 ? 37 : 41));
                 featureBodyText.fontSize = bodyFontSize;
                 significanceBodyText.fontSize = bodyFontSize;
                 featureBodyText.text = featureText;
                 significanceBodyText.text = significanceText;
 
                 var usableHeight = totalCardsHeight - cardGap;
-                var ratio = Mathf.Clamp((featureText.Length + 20f) / (totalLen + 40f), 0.44f, 0.67f);
+                var ratio = Mathf.Clamp((featureText.Length + 24f) / (totalLen + 48f), 0.38f, 0.68f);
                 var featureHeight = Mathf.Round(usableHeight * ratio);
                 var featureBottomY = cardsTopY - featureHeight;
                 var sigTopY = featureBottomY - cardGap;

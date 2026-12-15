@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76518971df60dba4299528182683d55d, type: 3}
+  m_Name: CrownedMask
+  m_EditorClassIdentifier: 
+  exhibitId: EXH-TUMASK-001
+  displayName: "\u9752\u94DC\u7EB5\u76EE\u9762\u5177"
+  period: "\u4E09\u661F\u5806\u6587\u5316"
+  craft: "\u5D4C\u94F8\u3001\u8865\u94F8"
+  description: "\u7279\u5F81\uFF1A\u7709\u5C16\u4E0A\u6311\uFF0C\u53CC\u773C\u659C\u957F\u3001\u773C\u7403\u67F1\u72B6\u524D\u4F38\uFF1B\u53CC\u8033\u5927\u5E45\u5916\u5C55\uFF1B\u77ED\u9F3B\u6881\u3001\u9F3B\u7FFC\u5185\u5377\uFF1B\u9614\u53E3\u4E0A\u626C\uFF0C\u5448\u795E\u79D8\u7B11\u610F\uFF1B\u8033\u6839\u7B49\u5904\u6709\u65B9\u5B54\u3002\n\n\u610F\u4E49\uFF1A\u5BF9\u5E94\u53E4\u8700\u59CB\u7956\u8695\u4E1B\uFF0C\u662F\u7956\u5148\u795E\u5F62\u8C61\u3002\u4E5F\u6709\u8BF4\u6CD5\u8BA4\u4E3A\u548C\u4E0A\u53E4\u70DB\u9F99\u201C\u76F4\u76EE\u6B63\u4E58\u201D\u795E\u8BDD\u76F8\u5173\u3002\u8C61\u5F81\u795E\u529B\u3001\u8FDC\u89C6\u8FDC\u542C\u3002"
+  narration: {fileID: 0}

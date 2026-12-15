@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76518971df60dba4299528182683d55d, type: 3}
+  m_Name: SacredBirdHead
+  m_EditorClassIdentifier: 
+  exhibitId: EXH-GODBIRD-001
+  displayName: "\u5546\u94DC\u51A0\u9E1F"
+  period: "\u4E09\u661F\u5806\u6587\u5316"
+  craft: "\u8303\u94F8\u6210\u578B\uFF0C\u6D6E\u96D5 + \u7EBF\u523B\u7EB9\u9970"
+  description: "\u7279\u5F81\uFF1A\u6B8B\u9AD8\u7EA6 34 cm\u3002\u5934\u5927\u3001\u5706\u773C\u3001\u5C16\u957F\u5599\uFF1B\u5934\u9876\u5BBD\u5927\u9542\u7A7A\u677F\u72B6\u51A0\u7FBD\uFF1B\u5934\u9888\u9970\u9CDE\u7FBD\u7EB9\uFF0C\u8EAB\u6709\u5377\u4E91\u7EB9\uFF1B\u7FC5\u504F\u5C0F\u3001\u5C3E\u4E0B\u5782\uFF0C\u817F\u90E8\u6B8B\u65AD\u3002\n\n\u610F\u4E49\uFF1A\u795E\u9E1F\u5F62\u8C61\uFF0C\u5BF9\u5E94\u53E4\u8700\u592A\u9633\u5D07\u62DC\u3001\u9E1F\u5D07\u62DC\uFF0C\u9E1F\u662F\u6C9F\u901A\u5929\u5730\u7684\u4FE1\u4F7F\uFF0C\u4E5F\u548C\u9C7C\u51EB\u65CF\u7FA4\u4FE1\u4EF0\u76F8\u5173\u3002"
+  narration: {fileID: 0}

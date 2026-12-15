@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76518971df60dba4299528182683d55d, type: 3}
+  m_Name: RitualRing
+  m_EditorClassIdentifier: 
+  exhibitId: EXH-RING-001
+  displayName: "\u517D\u9762\u7EB9\u9752\u94DC\u94C3"
+  period: "\u4E09\u661F\u5806\u6587\u5316"
+  craft: "\u8303\u94F8\uFF1B\u94F8\u7EB9\u3001\u6D82\u6731"
+  description: "\u7279\u5F81\uFF1A\u6241\u7B52\u94C3\u4F53\uFF0C\u9876\u90E8\u6709\u60AC\u6302\u73AF\uFF0C\u4E24\u4FA7\u51FA\u6249\u68F1\uFF1B\u94C3\u9762\u94F8\u517D\u9762\u7EB9\uFF0C\u8F85\u4EE5\u4E91\u96F7\u7EB9\u3002\n\n\u610F\u4E49\uFF1A\u591A\u60AC\u6302\u4E8E\u795E\u6811\u3001\u796D\u5668\uFF1B\u94C3\u58F0\u88AB\u8BA4\u4E3A\u53EF\u4EE5\u901A\u795E\u3001\u9A71\u90AA\uFF0C\u662F\u796D\u7940\u4EEA\u5F0F\u7684\u58F0\u97F3\u5A92\u4ECB\u3002"
+  narration: {fileID: 0}

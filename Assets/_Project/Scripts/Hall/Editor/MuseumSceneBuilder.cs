@@ -21,15 +21,16 @@ namespace ArchaeologyMuseum.Editor
         const string DataRoot = Root + "/Data/Hall";
         const string MaterialRoot = Root + "/Art/Hall/Materials";
         const string ModelRoot = Root + "/Art/Hall/Models";
+        const string CompleteModelRoot = ModelRoot;
         const string FloorTextureRoot = Root + "/Art/Hall/Textures/old_wooden_floor_01_4k/textures";
         const string EnvTextureRoot = Root + "/Art/Hall/Textures/Environment";
         const string ScenePath = Root + "/Scenes/05_Hall.unity";
 
         const float GalleryWallHeight = 10.5f;
         const float GalleryWallThickness = 0.3f;
-        const float GalleryWidth = 22f;
-        const float GalleryDepth = 22f;
-        const float GalleryCenterZ = 9f;
+        const float GalleryWidth = 28f;
+        const float GalleryDepth = 38f;
+        const float GalleryCenterZ = 17f;
 
         const float DefaultCoverWidth = 0.9f;
         const float DefaultCoverDepth = 0.9f;
@@ -84,37 +85,121 @@ namespace ArchaeologyMuseum.Editor
             }
         }
 
-        // True 1:1 archaeological proportions (1 Unity unit = 1 meter):
-        // Front row (Z = 4.6m): 4 small/medium artifacts on waist-to-chest pedestals for close inspection.
-        // Back row (Z = 12.2m): 2 monumental artifacts (Standing Figure 2.608m, Sacred Tree 3.96m) on low museum plinths.
+        // True 1:1 archaeological proportions (1 Unity unit = 1 meter) arranged in 5 size-graduated symmetrical zones (24 exhibits total):
+        // Zone 1 (Z = 4.8m):  Miniature Jade, Gold & Pottery Treasures (7–14 cm, 6 exhibits, sleek uniform skyline)
+        // Zone 2 (Z = 10.2m): Small-to-Medium Bronze & Ceramic Artifacts (15–34 cm, 6 exhibits)
+        // Zone 3 (Z = 15.8m): Medium Statues, Masks & Ritual Jade (44–87 cm, 6 exhibits, symmetrical wings)
+        // Zone 4 (Z = 22.0m): Large Ritual Centerpieces — Sun Wheel, Protruding-Eye Mask & Mythical Beast (3 exhibits)
+        // Zone 5 (Z = 28.8–30.2m): Monumental Atrium — Bronze Altar (1.65m), Sacred Tree (3.96m center) & Standing Figure (2.608m) (3 exhibits)
         static readonly ExhibitSpec[] GalleryExhibits =
         {
+            // === Zone 1: Miniature Jade, Gold & Pottery Treasures (Z = 4.8m, 7–14 cm) ===
             new ExhibitSpec(
-                "Exhibit Pottery Bottle",
-                "PotteryBottle",
-                "EXH-BOTTLE-001",
-                "陶尊形器",
+                "Exhibit Clay Pig One",
+                "ClayPigOne",
+                "EXH-PIG-001",
+                "陶猪",
                 "三星堆文化",
-                "属于夹砂陶，主体是盘筑法成型",
-                "特征：大敞口、长束颈、鼓折肩、尖锥状底。尖底不能直接平稳摆放，推测使用时把尖底插入土坑固定。\n\n意义：体现古蜀和中原之间存在礼制、器型观念的交流，又保留本地陶器传统。",
-                ModelRoot + "/bottle.fbx",
-                new Vector3(-5.4f, 0f, 4.6f),
-                new Vector3(0.85f, 0.95f, 0.85f),
-                0.48f,
-                0.42f),
+                "泥塑手捏成型、低温烧制而成",
+                "特征：体量小巧，圆脸，圆眼、大鼻孔、弯嘴，神态呆萌；部分可见卷尾；这件是器物残件，完整器形、用途尚无定论。\n\n意义：证明古蜀已经驯化饲养家猪，反映聚落农耕畜牧、食物供给稳定；体现古蜀先民生活化的审美；暂不属于高等级祭祀重器，偏向聚落日常器物 / 饰件。",
+                CompleteModelRoot + "/pig.fbx",
+                new Vector3(-8.2f, 0f, 4.8f),
+                new Vector3(0.56f, 1.12f, 0.56f),
+                0.11f,
+                0.12f),
             new ExhibitSpec(
-                "Exhibit Bronze Mask",
-                "BronzeMask",
-                "EXH-MASK-001",
-                "青铜纵目面具",
+                "Exhibit Golden Tiger",
+                "GoldenTiger",
+                "EXH-GOLDTIGER-001",
+                "金箔虎形饰",
                 "三星堆文化",
-                "范铸、分铸",
-                "特征：三星堆最具代表性的青铜祭祀面具之一，双目突出、双耳外展。\n\n意义：体现古蜀先民独特的神权崇拜与高超铸造工艺。",
-                ModelRoot + "/mask(1).fbx",
-                new Vector3(-1.8f, 0f, 4.6f),
-                new Vector3(1.65f, 0.90f, 1.05f),
-                0.66f,
-                1.38f),
+                "捶拓、模压",
+                "特征：宽 11.6 cm、高 6.7 cm。虎头昂起、张口咆哮，前足前伸、后足蹲踞，尾向上卷曲，呈奔跑姿态；全身压印“目”字形斑纹。\n\n意义：古蜀虎崇拜的物证，虎为山林灵物，象征力量、守护、驱避邪祟，是祭祀里具有神威的瑞兽符号。",
+                CompleteModelRoot + "/golden tiger.fbx",
+                new Vector3(-5.2f, 0f, 4.8f),
+                new Vector3(0.56f, 1.12f, 0.56f),
+                0.072f,
+                0.116f),
+            new ExhibitSpec(
+                "Exhibit Jade Bi",
+                "JadeBi",
+                "EXH-YUBI-001",
+                "有领玉瑗",
+                "三星堆文化",
+                "玉石切割打磨抛光，管钻穿孔",
+                "特征：完整一件外径约 14 cm。圆形、中孔大；孔沿凸起一圈“领”，器面光洁，饰同心圆弦纹；命名学界尚有讨论（有领璧/瑗）。\n\n意义：高等级玉礼器，用于祭祀、彰显身份；同类器物分布广泛，是大范围文化交流的证据，象征对天地圆环、循环的认知。",
+                CompleteModelRoot + "/yu bi.fbx",
+                new Vector3(-2.2f, 0f, 4.8f),
+                new Vector3(0.56f, 1.12f, 0.56f),
+                0.14f,
+                0.14f),
+            new ExhibitSpec(
+                "Exhibit Sacred Tree Vessel",
+                "SacredTreeVessel",
+                "EXH-GODTREEBOTTLE-001",
+                "神树纹玉琮",
+                "三星堆文化",
+                "整块玉料切割、打磨、钻孔；浅阴线刻",
+                "特征：内圆外方；相对两面各刻一株神树，配弦纹、窃曲纹条带；神树有山形 / 尊形底座。形制接近齐家文化玉琮。\n\n意义：融合外来礼器形制与本土神树信仰；神树为天地连通的“天梯”，是古蜀宇宙观的体现，也证明跨区域文化交流。",
+                CompleteModelRoot + "/god tree bottle.fbx",
+                new Vector3(2.2f, 0f, 4.8f),
+                new Vector3(0.56f, 1.12f, 0.56f),
+                0.121f,
+                0.12f),
+            new ExhibitSpec(
+                "Exhibit Ritual Ring",
+                "RitualRing",
+                "EXH-RING-001",
+                "兽面纹青铜铃",
+                "三星堆文化",
+                "范铸；铸纹、涂朱",
+                "特征：扁筒铃体，顶部有悬挂环，两侧出扉棱；铃面铸兽面纹，辅以云雷纹。\n\n意义：多悬挂于神树、祭器；铃声被认为可以通神、驱邪，是祭祀仪式的声音媒介。",
+                CompleteModelRoot + "/ring.fbx",
+                new Vector3(5.2f, 0f, 4.8f),
+                new Vector3(0.58f, 1.10f, 0.58f),
+                0.135f,
+                0.16f),
+            new ExhibitSpec(
+                "Exhibit Clay Pig Two",
+                "ClayPigTwo",
+                "EXH-PIG-002",
+                "陶猪",
+                "三星堆文化",
+                "泥塑手捏成型、低温烧制而成",
+                "特征：体量小巧，圆脸，圆眼、大鼻孔、弯嘴，神态呆萌；部分可见卷尾；这件是器物残件，完整器形、用途尚无定论。\n\n意义：证明古蜀已经驯化饲养家猪，反映聚落农耕畜牧、食物供给稳定；体现古蜀先民生活化的审美；暂不属于高等级祭祀重器，偏向聚落日常器物 / 饰件。",
+                CompleteModelRoot + "/pig2.fbx",
+                new Vector3(8.2f, 0f, 4.8f),
+                new Vector3(0.56f, 1.12f, 0.56f),
+                0.11f,
+                0.12f),
+
+            // === Zone 2: Small-to-Medium Bronze & Ceramic Artifacts (Z = 10.2m, 15–34 cm) ===
+            new ExhibitSpec(
+                "Exhibit Turned Kneeling Figure",
+                "TurnedKneelingFigure",
+                "EXH-COOL-001",
+                "陶盉",
+                "三星堆文化",
+                "泥质陶烧制而成",
+                "特征：袋足、器身、宽鋬（把手）、流分别成型再拼接；多数素面，部分器身、把手刻划几何纹饰；火候稳定。袋足中空结构是特色，便于下方生火加热。\n\n意义：功能上属于温酒、调和酒水的礼器，多用于祭祀宴饮，不是普通日用器皿，代表持有者的身份等级。形制源自中原方向，象征古蜀和中原早期文化交流，反映古蜀粮食富余、酿酒成熟，祭祀酒礼体系发达是中华文明多元一体的物证。",
+                CompleteModelRoot + "/cool.fbx",
+                new Vector3(-9.0f, 0f, 10.2f),
+                new Vector3(0.66f, 1.04f, 0.66f),
+                0.32f,
+                0.25f),
+            new ExhibitSpec(
+                "Exhibit Seated Figure",
+                "SeatedFigure",
+                "EXH-SIT-001",
+                "青铜扭头跪坐人像",
+                "三星堆文化",
+                "范模法整体浇铸",
+                "特征：通高约 30 cm，双膝跪坐，身体前倾，头部扭向右侧；双手半合十平举，手与头发之间形成卡槽，用来承托上方器物；前脚掌抓地、脚跟抬起，呈现负重发力状态；上穿外套、下着短裙；身上有交错 V 形纹、羽冠纹、燕尾纹等。\n\n意义：作为祭器底座支脚，人物身份较低，不是巫师；羽冠纹、羽翅纹象征鸟，呼应古蜀鸟崇拜；燕尾纹体现古蜀与长江中下游的文化交流；整体服务于祭祀礼器，反映古蜀祭祀体系、社会等级和跨区域文化往来。",
+                CompleteModelRoot + "/sit.fbx",
+                new Vector3(-5.6f, 0f, 10.2f),
+                new Vector3(0.65f, 1.05f, 0.65f),
+                0.30f,
+                0.25f),
             new ExhibitSpec(
                 "Exhibit Golden Mask",
                 "GoldenMask",
@@ -124,10 +209,77 @@ namespace ArchaeologyMuseum.Editor
                 "捶拓金箔",
                 "特征：眉、眼、嘴镂空，鼻部凸起；使用粘合剂贴在青铜人头像表面。宽约 23 cm、高约 28 cm，重约 280 g。\n\n意义：金象征不朽、太阳光辉，用来标识神灵、高阶祖先或群巫首领，烘托祭祀神圣性。",
                 ModelRoot + "/golden mask(1).fbx",
-                new Vector3(1.8f, 0f, 4.6f),
-                new Vector3(0.75f, 1.05f, 0.75f),
+                new Vector3(-2.2f, 0f, 10.2f),
+                new Vector3(0.62f, 1.08f, 0.62f),
                 0.28f,
-                0.26f),
+                0.23f),
+            new ExhibitSpec(
+                "Exhibit Bird Body Figure",
+                "BirdBodyFigure",
+                "EXH-BIRDBODY-001",
+                "青铜鸟人像",
+                "三星堆文化",
+                "范铸；线刻",
+                "特征：人首，多凸目，下接鸟身、双翼；部分为神树枝头、神坛上的小型神像。\n\n意义：人鸟合一的神灵，鸟是天地信使，对应太阳崇拜，是古蜀沟通天地的神。",
+                CompleteModelRoot + "/bird body.fbx",
+                new Vector3(2.2f, 0f, 10.2f),
+                new Vector3(0.58f, 1.10f, 0.58f),
+                0.15f,
+                0.15f),
+            new ExhibitSpec(
+                "Exhibit Climbing Dragon",
+                "ClimbingDragon",
+                "EXH-DRAGON-001",
+                "青铜爬龙器盖",
+                "三星堆文化",
+                "范铸成型、分部件浇铸；浮雕纹饰",
+                "特征：喇叭状器盖，盖面饰蕉叶纹、勾云纹；龙首朝下、身向上，长曲角、臣字眼、张口露牙，前爪扣住口沿。\n\n意义：龙为天降神灵，寓意神恩下临；是祭祀重器的盖子，服务人神沟通仪式，体现古蜀龙崇拜。",
+                CompleteModelRoot + "/climb dragon.fbx",
+                new Vector3(5.6f, 0f, 10.2f),
+                new Vector3(0.74f, 1.04f, 0.68f),
+                0.22f,
+                0.35f),
+            new ExhibitSpec(
+                "Exhibit Sacred Bird Head",
+                "SacredBirdHead",
+                "EXH-GODBIRD-001",
+                "商铜冠鸟",
+                "三星堆文化",
+                "范铸成型，浮雕 + 线刻纹饰",
+                "特征：残高约 34 cm。头大、圆眼、尖长喙；头顶宽大镂空板状冠羽；头颈饰鳞羽纹，身有卷云纹；翅偏小、尾下垂，腿部残断。\n\n意义：神鸟形象，对应古蜀太阳崇拜、鸟崇拜，鸟是沟通天地的信使，也和鱼凫族群信仰相关。",
+                CompleteModelRoot + "/god bird.fbx",
+                new Vector3(9.0f, 0f, 10.2f),
+                new Vector3(0.68f, 1.02f, 0.68f),
+                0.34f,
+                0.28f),
+
+            // === Zone 3: Medium Statues, Masks & Ritual Jade (Z = 15.8m, 44–87 cm) ===
+            new ExhibitSpec(
+                "Exhibit Bird Foot Deity",
+                "BirdFootDeity",
+                "EXH-BIRDPEOPLE-001",
+                "铜持龙立人像",
+                "三星堆文化",
+                "范铸、分铸；浮雕刻画",
+                "特征：头戴带鹿角装饰尖帽，耳饰象牙；身着长袍，双手环握龙首杖；姿态庄重。\n\n意义：高等级祭司或神权统治者形象；龙象征通灵神力，龙首杖代表神权，参与大型祭祀仪式。",
+                CompleteModelRoot + "/bird people.fbx",
+                new Vector3(-9.8f, 0f, 15.8f),
+                new Vector3(0.90f, 0.88f, 0.80f),
+                0.72f,
+                0.55f),
+            new ExhibitSpec(
+                "Exhibit Jade Zhang",
+                "JadeZhang",
+                "EXH-YUZHANG-001",
+                "祭山图玉璋",
+                "三星堆文化",
+                "玉石切割、打磨抛光成型",
+                "特征：长 54.4cm，宽 8.8cm，厚 0.8cm。整体为上宽下窄的刀形玉璋；正反两面都刻有连环画式祭山图案，以云雷纹隔开画面；画面包含站立、跪坐的巫师人像、神山、日符、云气纹、插置的牙璋，构图对称。\n\n意义：核心是祭山礼器，印证古蜀“祀山川”的祭祀制度；画面记录山陵祭祀仪式，山为神山，人像为巫觋，用来沟通山神、上天；融合山崇拜、太阳崇拜，也是古蜀礼制和中原玉礼器体系交流的物证。",
+                CompleteModelRoot + "/yu zhang.fbx",
+                new Vector3(-6.1f, 0f, 15.8f),
+                new Vector3(0.70f, 0.96f, 0.70f),
+                0.544f,
+                0.30f),
             new ExhibitSpec(
                 "Exhibit Bronze Figure",
                 "BronzeFigure",
@@ -137,23 +289,105 @@ namespace ArchaeologyMuseum.Editor
                 "范铸、分铸",
                 "特征：出土于1986年四川广汉三星堆遗址二号祭祀坑。平顶编发型，方颐宽脸，浓眉大眼，面色凝重，打了耳孔。\n\n意义：证明了长江上游在商代已经拥有独立、发达、风格迥异于中原的青铜造像传统，是中华文明多元一体的重要实证。",
                 ModelRoot + "/people(1).fbx",
-                new Vector3(5.4f, 0f, 4.6f),
-                new Vector3(0.80f, 1.00f, 0.80f),
+                new Vector3(-2.4f, 0f, 15.8f),
+                new Vector3(0.72f, 1.00f, 0.72f),
                 0.44f,
                 0.36f),
             new ExhibitSpec(
-                "Exhibit Standing Figure",
-                "StandingFigure",
-                "EXH-TALLFIGURE-001",
-                "青铜大立人像",
+                "Exhibit Pottery Bottle",
+                "PotteryBottle",
+                "EXH-BOTTLE-001",
+                "陶尊形器",
                 "三星堆文化",
-                "浇铸、中空",
-                "特征：通高 260.8 cm，人像高 180 cm，重约 180 kg。头戴带太阳元素的兽面高冠；三层华服，纹饰以龙纹为主，搭配鸟纹、虫纹、目纹；双手夸张环握中空（原本持物已遗失），赤足、戴足镯，站在怪兽方座之上。\n\n意义：代表古蜀青铜造像最高水准，主流观点认为它象征着古蜀国集王权、神权于一体的领袖，或是主持祭祀的群巫之长。",
-                ModelRoot + "/tall people(1).fbx",
-                new Vector3(-4.0f, 0f, 12.2f),
-                new Vector3(1.50f, 0.45f, 1.50f),
-                2.608f,
-                1.25f),
+                "属于夹砂陶，主体是盘筑法成型",
+                "特征：大敞口、长束颈、鼓折肩、尖锥状底。尖底不能直接平稳摆放，推测使用时把尖底插入土坑固定。\n\n意义：体现古蜀和中原之间存在礼制、器型观念的交流，又保留本地陶器传统。",
+                ModelRoot + "/bottle.fbx",
+                new Vector3(2.4f, 0f, 15.8f),
+                new Vector3(0.75f, 0.96f, 0.75f),
+                0.45f,
+                0.36f),
+            new ExhibitSpec(
+                "Exhibit Bronze Mask",
+                "BronzeMask",
+                "EXH-MASK-001",
+                "青铜人面具",
+                "三星堆文化",
+                "范铸、分铸",
+                "特征：出土于1986年四川广汉三星堆遗址二号祭祀坑。平顶编发型，方颐宽脸，浓眉大眼，面色凝重，打了耳孔。\n\n意义：证明了长江上游在商代已经拥有独立、发达、风格迥异于中原的青铜造像传统，是中华文明多元一体的重要实证。",
+                ModelRoot + "/mask(1).fbx",
+                new Vector3(6.1f, 0f, 15.8f),
+                new Vector3(1.12f, 0.90f, 0.88f),
+                0.65f,
+                0.78f),
+            new ExhibitSpec(
+                "Exhibit Ceremonial Dress Figure",
+                "CeremonialDressFigure",
+                "EXH-DRESS-001",
+                "青铜着裙立人像",
+                "三星堆文化",
+                "以范铸为基础，人像、方座分件铸造再组合，主体中空",
+                "特征：高87cm，横径31cm，纵径21cm，由人像、方座两部分组成。宽肩窄腰，头发向后分五绺；宽眉大眼、大耳外张；穿坎肩 + 带勾云纹的裹身短裙，跣足；右臂残缺，左手在胸前持握、大拇指上翘；方座带兽面纹，下方插件有孔，说明它原本是可以插接固定的构件。\n\n意义：勾云纹常和神、天地沟通相关，代表神圣、高等级，不是普通人装束，大概率代表祭祀相关的神职者或贵族形象。不一定是独立完整器。背部痕迹还让人猜测它可能背着一件礼器（推测为罍）。",
+                CompleteModelRoot + "/dress.fbx",
+                new Vector3(9.8f, 0f, 15.8f),
+                new Vector3(0.85f, 0.80f, 0.85f),
+                0.87f,
+                0.45f),
+
+            // === Zone 4: Large Ritual Centerpieces (Z = 22.0m, 0.85–1.38 m triad) ===
+            new ExhibitSpec(
+                "Exhibit Sun Wheel",
+                "SunWheel",
+                "EXH-SUNWHEEL-001",
+                "青铜太阳形器",
+                "三星堆文化",
+                "先铸外圈与五道芒条，再嵌铸中心圆鼓，衔接处钻孔铆铸固定",
+                "特征：直径约 85 cm，中心圆鼓凸起，五道芒条放射状连接外圈晕圈；中心、外圈都有小孔，用来钉挂固定。整体对称规整，常被戏称“方向盘”。\n\n意义：主流观点是太阳神象征，神庙悬挂祭祀礼器，反映古蜀强烈的太阳崇拜；另有车轮、盾饰等假说；和神树、太阳鸟配套，体现古蜀人对天地、光明的信仰，是古蜀宇宙观的物证。",
+                CompleteModelRoot + "/sun wheel.fbx",
+                new Vector3(-7.2f, 0f, 22.0f),
+                new Vector3(1.15f, 0.88f, 0.85f),
+                0.85f,
+                0.88f),
+            new ExhibitSpec(
+                "Exhibit Crowned Mask",
+                "CrownedMask",
+                "EXH-TUMASK-001",
+                "青铜纵目面具",
+                "三星堆文化",
+                "嵌铸、补铸",
+                "特征：眉尖上挑，双眼斜长、眼球柱状前伸；双耳大幅外展；短鼻梁、鼻翼内卷；阔口上扬，呈神秘笑意；耳根等处有方孔。\n\n意义：对应古蜀始祖蚕丛，是祖先神形象。也有说法认为和上古烛龙“直目正乘”神话相关。象征神力、远视远听。",
+                CompleteModelRoot + "/tu mask.fbx",
+                new Vector3(0.0f, 0f, 22.0f),
+                new Vector3(1.65f, 0.88f, 1.25f),
+                0.78f,
+                1.38f),
+            new ExhibitSpec(
+                "Exhibit Mythical Beast",
+                "MythicalBeast",
+                "EXH-GODLION-001",
+                "青铜神兽",
+                "三星堆文化",
+                "分铸、范铸；浮雕；榫卯",
+                "特征：长超 1 米，重近 300 斤，多种神兽复合形象，大头、阔嘴、细腰，四蹄带纹饰。头顶立小铜人，胸口、脑后刻有神树纹样；可和顶尊跪坐人像跨坑拼合。\n\n意义：祭祀体系里的神兽媒介，承载通灵功能；是天地、人神之间的坐骑，体现古蜀复合型神灵观念与宏大祭祀场景。",
+                CompleteModelRoot + "/god lion.fbx",
+                new Vector3(7.2f, 0f, 22.0f),
+                new Vector3(1.35f, 0.78f, 1.10f),
+                0.90f,
+                1.08f),
+
+            // === Zone 5: Monumental Atrium (Z = 28.8–30.2m, 1.65 m / 3.96 m / 2.61 m arc) ===
+            new ExhibitSpec(
+                "Exhibit Bronze Altar",
+                "BronzeAltar",
+                "EXH-GODTAN-001",
+                "青铜神坛",
+                "三星堆文化",
+                "分铸、铸接、嵌套拼装；纹饰采用浮雕、线刻",
+                "特征：整体复原高度约 1.65 m，出土时碎裂、有火烧痕迹。分层塔式结构，下层镂空台基，中层平台分布十余尊姿态各异的人像（跪祭、坐祭、抬架、背负礼器等），其上承托复合型神兽，再向上有觚形立柱、顶坛人像、持鸟人像；人像、神兽、礼器层层叠加，呈现一套连贯的祭祀场景。\n\n意义：古蜀最高等级祭祀重器，直观表现祭祀仪式分工；一般认为对应古蜀天、地、人三界宇宙观念；神兽、鸟、礼器组合承载神灵崇拜，反映神权体系与祭祀制度。",
+                CompleteModelRoot + "/god tan.fbx",
+                new Vector3(-7.5f, 0f, 28.8f),
+                new Vector3(1.25f, 0.55f, 1.15f),
+                1.65f,
+                1.05f),
             new ExhibitSpec(
                 "Exhibit Sacred Tree",
                 "SacredTree",
@@ -163,10 +397,23 @@ namespace ArchaeologyMuseum.Editor
                 "铸造，套铸、铆铸、嵌铸结合",
                 "特征：由两百多块残件修复而成，修复后残高396 cm，推测原本完整高度接近5米。由底座、树干、铜龙三部分。底座为三山形，饰太阳纹、云纹；树干分三层，每层三枝，一共九枝；枝上有果实、立鸟（共九只神鸟）；树干一侧有一条铜龙沿树向下。\n\n意义：一般认为对应上古扶桑、建木、若木神话，是沟通天地、人神的“通天神树”，和太阳崇拜、十日传说相关。",
                 ModelRoot + "/tree.fbx",
-                new Vector3(4.0f, 0f, 12.2f),
+                new Vector3(0.0f, 0f, 30.2f),
                 new Vector3(2.40f, 0.40f, 2.40f),
                 3.96f,
-                2.15f)
+                2.15f),
+            new ExhibitSpec(
+                "Exhibit Standing Figure",
+                "StandingFigure",
+                "EXH-TALLFIGURE-001",
+                "青铜大立人像",
+                "三星堆文化",
+                "浇铸、中空",
+                "特征：通高 260.8 cm，人像高 180 cm，重约 180 kg。头戴带太阳元素的兽面高冠；三层华服，纹饰以龙纹为主，搭配鸟纹、虫纹、目纹；双手夸张环握中空（原本持物已遗失），赤足、戴足镯，站在怪兽方座之上。\n\n意义：代表古蜀青铜造像最高水准，主流观点认为它象征着古蜀国集王权、神权于一体的领袖，或是主持祭祀的群巫之长。",
+                ModelRoot + "/tall people(1).fbx",
+                new Vector3(7.5f, 0f, 28.8f),
+                new Vector3(1.50f, 0.45f, 1.50f),
+                2.608f,
+                1.25f)
         };
 
         [MenuItem("Archaeology Museum/Add Glass Covers To Current Scene")]
@@ -323,8 +570,10 @@ namespace ArchaeologyMuseum.Editor
             EnsureFolder(DataRoot);
             EnsureFolder(MaterialRoot);
 
-            if (!AssetDatabase.IsValidFolder(ModelRoot + "/Extracted"))
-                MuseumModelTextureFixer.FixAllMoxingModels(showDialog: false);
+            var requiredModels = new List<string>(GalleryExhibits.Length);
+            foreach (var spec in GalleryExhibits)
+                requiredModels.Add(spec.ModelAssetPath);
+            MuseumModelTextureFixer.FixModelList(requiredModels, skipAlreadyFixed: true, showDialog: false);
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             scene.name = "MuseumScene";
@@ -342,24 +591,37 @@ namespace ArchaeologyMuseum.Editor
             var glassMaterial = CreateGlassMaterial("Museum Glass Cover");
             var frameMaterial = CreateFrameMaterial("Museum Glass Frame");
 
-            foreach (var spec in GalleryExhibits)
+            try
             {
-                var data = CreateExhibitData(
-                    spec.ExhibitId,
-                    spec.DisplayName,
-                    spec.Period,
-                    spec.Craft,
-                    spec.Description,
-                    spec.DataFileName);
+                for (var i = 0; i < GalleryExhibits.Length; i++)
+                {
+                    var spec = GalleryExhibits[i];
+                    EditorUtility.DisplayProgressBar(
+                        "Building 24-Exhibit SanXingDui Gallery",
+                        $"Placing {spec.DisplayName} ({i + 1}/{GalleryExhibits.Length})...",
+                        (float)i / GalleryExhibits.Length);
 
-                CreateModelExhibit(spec, data, pedestalMaterial, glassMaterial, frameMaterial);
+                    var data = CreateExhibitData(
+                        spec.ExhibitId,
+                        spec.DisplayName,
+                        spec.Period,
+                        spec.Craft,
+                        spec.Description,
+                        spec.DataFileName);
+
+                    CreateModelExhibit(spec, data, pedestalMaterial, glassMaterial, frameMaterial);
+                }
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
             }
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-            Debug.Log($"[Museum] Built 6-exhibit SanXingDui gallery scene at {ScenePath}");
+            Debug.Log($"[Museum] Built {GalleryExhibits.Length}-exhibit SanXingDui grand gallery scene at {ScenePath}");
         }
 
 
@@ -372,29 +634,24 @@ namespace ArchaeologyMuseum.Editor
             light.color = new Color(1f, 0.95f, 0.86f);
             lightObject.transform.rotation = Quaternion.Euler(48f, -30f, 0f);
 
-            var frontFillObject = new GameObject("Museum Fill Light Front");
-            var frontFill = frontFillObject.AddComponent<Light>();
-            frontFill.type = LightType.Point;
-            frontFill.range = 18f;
-            frontFill.intensity = 7f;
-            frontFill.color = new Color(0.88f, 0.93f, 1f);
-            frontFillObject.transform.position = new Vector3(0f, 5.2f, 4.6f);
+            CreateGalleryPointLight("Museum Fill Light Zone 1", new Vector3(0f, 6.2f, 4.8f), 20f, 7.5f, new Color(0.92f, 0.95f, 1f));
+            CreateGalleryPointLight("Museum Fill Light Zone 2 Left", new Vector3(-6.0f, 6.6f, 13.0f), 22f, 8.0f, new Color(0.98f, 0.95f, 0.88f));
+            CreateGalleryPointLight("Museum Fill Light Zone 2 Right", new Vector3(6.0f, 6.6f, 13.0f), 22f, 8.0f, new Color(0.98f, 0.95f, 0.88f));
+            CreateGalleryPointLight("Museum Fill Light Zone 4", new Vector3(0f, 7.2f, 22.0f), 24f, 9.0f, new Color(0.96f, 0.95f, 0.92f));
+            CreateGalleryPointLight("Museum Fill Light Bronze Altar", new Vector3(-7.5f, 7.8f, 28.2f), 22f, 9.5f, new Color(1f, 0.94f, 0.85f));
+            CreateGalleryPointLight("Museum Fill Light Sacred Tree", new Vector3(0.0f, 9.0f, 29.2f), 26f, 12.0f, new Color(1f, 0.95f, 0.85f));
+            CreateGalleryPointLight("Museum Fill Light Standing Figure", new Vector3(7.5f, 8.4f, 28.2f), 24f, 10.5f, new Color(1f, 0.94f, 0.84f));
+        }
 
-            var backLeftFillObject = new GameObject("Museum Fill Light Standing Figure");
-            var backLeftFill = backLeftFillObject.AddComponent<Light>();
-            backLeftFill.type = LightType.Point;
-            backLeftFill.range = 24f;
-            backLeftFill.intensity = 10f;
-            backLeftFill.color = new Color(1f, 0.94f, 0.84f);
-            backLeftFillObject.transform.position = new Vector3(-4.0f, 8.6f, 11.2f);
-
-            var backRightFillObject = new GameObject("Museum Fill Light Sacred Tree");
-            var backRightFill = backRightFillObject.AddComponent<Light>();
-            backRightFill.type = LightType.Point;
-            backRightFill.range = 26f;
-            backRightFill.intensity = 11.5f;
-            backRightFill.color = new Color(1f, 0.95f, 0.85f);
-            backRightFillObject.transform.position = new Vector3(4.0f, 8.8f, 11.2f);
+        static void CreateGalleryPointLight(string name, Vector3 position, float range, float intensity, Color color)
+        {
+            var obj = new GameObject(name);
+            var pt = obj.AddComponent<Light>();
+            pt.type = LightType.Point;
+            pt.range = range;
+            pt.intensity = intensity;
+            pt.color = color;
+            obj.transform.position = position;
         }
 
         static void CreateFloorAndWalls()
@@ -479,34 +736,34 @@ namespace ArchaeologyMuseum.Editor
                 ceilingMaterial,
                 castShadows: false);
 
-            // Subtle architectural ceiling light strips above front & back exhibit rows
-            var stripWidth = Mathf.Max(6f, sizeX - 6f);
+            // Subtle architectural ceiling light strips spanning all 4 gallery zones
+            var stripWidth = Mathf.Max(8f, sizeX - 7f);
             var stripY = floorTopY + GalleryWallHeight - 0.05f;
-            var frontZ = Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.30f);
-            var backZ = Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.65f);
+            var stripZs = new[]
+            {
+                Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.18f),
+                Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.40f),
+                Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.62f),
+                Mathf.Lerp(floorBounds.min.z, floorBounds.max.z, 0.83f)
+            };
 
-            CreateOrUpdateSurfaceBox(
-                "Gallery Ceiling Light Strip Front",
-                new Vector3(centerX, stripY, frontZ),
-                new Vector3(stripWidth, 0.06f, 0.18f),
-                lightStripMaterial,
-                castShadows: false,
-                removeCollider: true);
-
-            CreateOrUpdateSurfaceBox(
-                "Gallery Ceiling Light Strip Back",
-                new Vector3(centerX, stripY, backZ),
-                new Vector3(stripWidth, 0.06f, 0.18f),
-                lightStripMaterial,
-                castShadows: false,
-                removeCollider: true);
+            for (var i = 0; i < stripZs.Length; i++)
+            {
+                CreateOrUpdateSurfaceBox(
+                    $"Gallery Ceiling Light Strip {i + 1}",
+                    new Vector3(centerX, stripY, stripZs[i]),
+                    new Vector3(stripWidth, 0.06f, 0.22f),
+                    lightStripMaterial,
+                    castShadows: false,
+                    removeCollider: true);
+            }
 
             EnsureGalleryBoundaryColliders(floorBounds);
         }
 
         static Bounds GetGalleryFloorBounds()
         {
-            var floorBounds = new Bounds(new Vector3(0f, -0.15f, 6f), new Vector3(16f, 0.3f, 16f));
+            var floorBounds = new Bounds(new Vector3(0f, -0.15f, GalleryCenterZ), new Vector3(GalleryWidth, 0.3f, GalleryDepth));
             var floor = GameObject.Find("Museum Floor");
             if (floor != null)
             {
@@ -692,7 +949,7 @@ namespace ArchaeologyMuseum.Editor
                 AssetDatabase.LoadAssetAtPath<Texture2D>(floorAoPath),
                 floorSmoothTex,
                 Color.white,
-                new Vector2(8f, 8f),
+                new Vector2(10f, 14f),
                 bumpScale: 1.0f,
                 smoothness: floorSmoothTex != null ? 0.85f : 0.35f,
                 occlusionStrength: 0.85f);
@@ -709,7 +966,7 @@ namespace ArchaeologyMuseum.Editor
                 null,
                 null,
                 new Color(0.58f, 0.56f, 0.52f, 1f),
-                new Vector2(5.5f, 3.1f),
+                new Vector2(8f, 3.1f),
                 bumpScale: 0.7f,
                 smoothness: 0.25f,
                 occlusionStrength: 1f);
@@ -725,7 +982,7 @@ namespace ArchaeologyMuseum.Editor
                 null,
                 null,
                 new Color(0.32f, 0.34f, 0.38f, 1f),
-                new Vector2(7f, 7f),
+                new Vector2(9f, 12f),
                 bumpScale: 0.6f,
                 smoothness: 0.22f,
                 occlusionStrength: 1f);
@@ -938,7 +1195,7 @@ namespace ArchaeologyMuseum.Editor
 
         static void CreateXROrigin()
         {
-            const string prefabPath = "Assets/Samples/XR Interaction Toolkit/3.2.2-t2/Starter Assets/Prefabs/XR Origin (XR Rig).prefab";
+            const string prefabPath = "Assets/Samples/XR Interaction Toolkit/3.1.2/Starter Assets/Prefabs/XR Origin (XR Rig).prefab";
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
             if (prefab == null)
             {
@@ -986,10 +1243,10 @@ namespace ArchaeologyMuseum.Editor
         static void CreateGalleryZone()
         {
             var zoneObject = new GameObject("Main Gallery Zone");
-            zoneObject.transform.position = new Vector3(0f, 3.0f, 10.2f);
+            zoneObject.transform.position = new Vector3(0f, 4.0f, 18.2f);
             var collider = zoneObject.AddComponent<BoxCollider>();
             collider.isTrigger = true;
-            collider.size = new Vector3(20.5f, 6.0f, 18.5f);
+            collider.size = new Vector3(26.5f, 8.0f, 34.5f);
             var zone = zoneObject.AddComponent<MuseumZone>();
             zone.Configure("MainGallery");
             EditorUtility.SetDirty(zone);
@@ -1239,7 +1496,7 @@ namespace ArchaeologyMuseum.Editor
                 inspectable = exhibitObject.AddComponent<MuseumExhibitInspectable>();
             inspectable.Configure(homeAnchor);
             var isLargeExhibit = TryCalculateCombinedBounds(exhibitObject, out var exBounds) && exBounds.size.y > 1.5f;
-            inspectable.ConfigureReturnDistances(isLargeExhibit ? 0.9f : 0.45f, maxDistance: 16f);
+            inspectable.ConfigureReturnDistances(isLargeExhibit ? 0.9f : 0.45f, maxDistance: 32f);
 
             EditorUtility.SetDirty(body);
             EditorUtility.SetDirty(grabInteractable);
@@ -1311,8 +1568,8 @@ namespace ArchaeologyMuseum.Editor
                 {
                     var bounds = pedestalRenderer.bounds;
                     baseCenter = new Vector3(bounds.center.x, bounds.max.y, bounds.center.z);
-                    width = Mathf.Max(0.45f, bounds.size.x - 0.14f);
-                    depth = Mathf.Max(0.45f, bounds.size.z - 0.14f);
+                    width = Mathf.Max(0.36f, bounds.size.x - 0.14f);
+                    depth = Mathf.Max(0.36f, bounds.size.z - 0.14f);
                 }
                 else
                 {
@@ -1339,15 +1596,15 @@ namespace ArchaeologyMuseum.Editor
                 baseCenter = new Vector3(exhibit.transform.position.x, 0.9f, exhibit.transform.position.z);
             }
 
-            var height = 0.55f;
+            var height = 0.26f;
             if (TryCalculateCombinedBounds(exhibit.gameObject, out var exhibitBounds))
             {
-                var minWidth = exhibitBounds.size.x + 0.18f;
-                var minDepth = exhibitBounds.size.z + 0.18f;
+                var minWidth = exhibitBounds.size.x + 0.16f;
+                var minDepth = exhibitBounds.size.z + 0.16f;
                 if (minWidth > width) width = minWidth;
                 if (minDepth > depth) depth = minDepth;
 
-                var topClearance = exhibitBounds.size.y > 1.5f ? 0.24f : 0.20f;
+                var topClearance = exhibitBounds.size.y > 1.5f ? 0.24f : (exhibitBounds.size.y < 0.25f ? 0.14f : 0.18f);
                 var requiredHeight = (exhibitBounds.max.y - baseCenter.y) + topClearance;
                 if (requiredHeight > height)
                     height = requiredHeight;
@@ -1522,50 +1779,30 @@ namespace ArchaeologyMuseum.Editor
         {
             var assetPath = MaterialRoot + "/" + materialName.Replace(" ", "_") + ".mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
-            var urpShader = Shader.Find("Universal Render Pipeline/Lit");
-            var isUrp = urpShader != null && GraphicsSettings.currentRenderPipeline != null;
-
             if (material == null)
             {
-                var shader = isUrp ? urpShader : Shader.Find("Standard");
+                var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
                 material = new Material(shader);
                 AssetDatabase.CreateAsset(material, assetPath);
             }
 
-            var glassColor = new Color(0.90f, 0.96f, 1f, 0.06f);
-            if (isUrp)
-            {
-                material.SetFloat("_Surface", 1f);
-                material.SetFloat("_Blend", 0f);
-                material.SetFloat("_BlendModePreserveSpecular", 1f);
-                material.SetFloat("_SrcBlend", (float)BlendMode.One);
-                material.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-                material.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
-                material.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
-                material.SetFloat("_ZWrite", 0f);
-                material.SetFloat("_AlphaClip", 0f);
-                material.SetFloat("_ReceiveShadows", 0f);
-                material.SetFloat("_Smoothness", 0.97f);
-                material.SetFloat("_Metallic", 0f);
-                material.SetFloat("_SpecularHighlights", 1f);
-                material.SetFloat("_EnvironmentReflections", 1f);
-                material.SetColor("_BaseColor", glassColor);
-                material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            }
-            else
-            {
-                material.SetFloat("_Mode", 3f);
-                material.SetInt("_SrcBlend", (int)BlendMode.One);
-                material.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-                material.SetInt("_ZWrite", 0);
-                material.DisableKeyword("_ALPHATEST_ON");
-                material.DisableKeyword("_ALPHABLEND_ON");
-                material.SetFloat("_Glossiness", 0.97f);
-                material.SetFloat("_Metallic", 0f);
-                material.SetColor("_Color", glassColor);
-            }
-
+            material.SetFloat("_Surface", 1f);
+            material.SetFloat("_Blend", 0f);
+            material.SetFloat("_BlendModePreserveSpecular", 1f);
+            material.SetFloat("_SrcBlend", (float)BlendMode.One);
+            material.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+            material.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_ZWrite", 0f);
+            material.SetFloat("_AlphaClip", 0f);
+            material.SetFloat("_ReceiveShadows", 0f);
+            material.SetFloat("_Smoothness", 0.97f);
+            material.SetFloat("_Metallic", 0f);
+            material.SetFloat("_SpecularHighlights", 1f);
+            material.SetFloat("_EnvironmentReflections", 1f);
+            material.SetColor("_BaseColor", new Color(0.90f, 0.96f, 1f, 0.06f));
             material.SetOverrideTag("RenderType", "Transparent");
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             material.EnableKeyword("_ALPHAPREMULTIPLY_ON");
             material.SetShaderPassEnabled("ShadowCaster", false);
             material.renderQueue = (int)RenderQueue.Transparent;
@@ -1577,22 +1814,16 @@ namespace ArchaeologyMuseum.Editor
         {
             var assetPath = MaterialRoot + "/" + materialName.Replace(" ", "_") + ".mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
-            var urpShader = Shader.Find("Universal Render Pipeline/Lit");
-            var isUrp = urpShader != null && GraphicsSettings.currentRenderPipeline != null;
-
             if (material == null)
             {
-                var shader = isUrp ? urpShader : Shader.Find("Standard");
+                var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
                 material = new Material(shader);
                 AssetDatabase.CreateAsset(material, assetPath);
             }
 
-            var frameColor = new Color(0.76f, 0.62f, 0.34f, 1f);
-            material.SetColor("_BaseColor", frameColor);
-            material.SetColor("_Color", frameColor);
+            material.SetColor("_BaseColor", new Color(0.76f, 0.62f, 0.34f, 1f));
             material.SetFloat("_Metallic", 0.72f);
             material.SetFloat("_Smoothness", 0.65f);
-            material.SetFloat("_Glossiness", 0.65f);
             material.EnableKeyword("_EMISSION");
             material.SetColor("_EmissionColor", Color.black);
             EditorUtility.SetDirty(material);
@@ -1613,18 +1844,14 @@ namespace ArchaeologyMuseum.Editor
         {
             var assetPath = MaterialRoot + "/" + materialName.Replace(" ", "_") + ".mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
-            var urpShader = Shader.Find("Universal Render Pipeline/Lit");
-            var isUrp = urpShader != null && GraphicsSettings.currentRenderPipeline != null;
-
             if (material == null)
             {
-                var shader = isUrp ? urpShader : Shader.Find("Standard");
+                var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
                 material = new Material(shader);
                 AssetDatabase.CreateAsset(material, assetPath);
             }
 
             material.color = color;
-            material.SetColor("_BaseColor", color);
             EditorUtility.SetDirty(material);
             return material;
         }

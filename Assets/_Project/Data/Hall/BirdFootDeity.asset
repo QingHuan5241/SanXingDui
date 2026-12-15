@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76518971df60dba4299528182683d55d, type: 3}
+  m_Name: BirdFootDeity
+  m_EditorClassIdentifier: 
+  exhibitId: EXH-BIRDPEOPLE-001
+  displayName: "\u94DC\u6301\u9F99\u7ACB\u4EBA\u50CF"
+  period: "\u4E09\u661F\u5806\u6587\u5316"
+  craft: "\u8303\u94F8\u3001\u5206\u94F8\uFF1B\u6D6E\u96D5\u523B\u753B"
+  description: "\u7279\u5F81\uFF1A\u5934\u6234\u5E26\u9E7F\u89D2\u88C5\u9970\u5C16\u5E3D\uFF0C\u8033\u9970\u8C61\u7259\uFF1B\u8EAB\u7740\u957F\u888D\uFF0C\u53CC\u624B\u73AF\u63E1\u9F99\u9996\u6756\uFF1B\u59FF\u6001\u5E84\u91CD\u3002\n\n\u610F\u4E49\uFF1A\u9AD8\u7B49\u7EA7\u796D\u53F8\u6216\u795E\u6743\u7EDF\u6CBB\u8005\u5F62\u8C61\uFF1B\u9F99\u8C61\u5F81\u901A\u7075\u795E\u529B\uFF0C\u9F99\u9996\u6756\u4EE3\u8868\u795E\u6743\uFF0C\u53C2\u4E0E\u5927\u578B\u796D\u7940\u4EEA\u5F0F\u3002"
+  narration: {fileID: 0}

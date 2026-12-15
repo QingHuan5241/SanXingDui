@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76518971df60dba4299528182683d55d, type: 3}
+  m_Name: SacredTreeVessel
+  m_EditorClassIdentifier: 
+  exhibitId: EXH-GODTREEBOTTLE-001
+  displayName: "\u795E\u6811\u7EB9\u7389\u742E"
+  period: "\u4E09\u661F\u5806\u6587\u5316"
+  craft: "\u6574\u5757\u7389\u6599\u5207\u5272\u3001\u6253\u78E8\u3001\u94BB\u5B54\uFF1B\u6D45\u9634\u7EBF\u523B"
+  description: "\u7279\u5F81\uFF1A\u5185\u5706\u5916\u65B9\uFF1B\u76F8\u5BF9\u4E24\u9762\u5404\u523B\u4E00\u682A\u795E\u6811\uFF0C\u914D\u5F26\u7EB9\u3001\u7A83\u66F2\u7EB9\u6761\u5E26\uFF1B\u795E\u6811\u6709\u5C71\u5F62
+    / \u5C0A\u5F62\u5E95\u5EA7\u3002\u5F62\u5236\u63A5\u8FD1\u9F50\u5BB6\u6587\u5316\u7389\u742E\u3002\n\n\u610F\u4E49\uFF1A\u878D\u5408\u5916\u6765\u793C\u5668\u5F62\u5236\u4E0E\u672C\u571F\u795E\u6811\u4FE1\u4EF0\uFF1B\u795E\u6811\u4E3A\u5929\u5730\u8FDE\u901A\u7684\u201C\u5929\u68AF\u201D\uFF0C\u662F\u53E4\u8700\u5B87\u5B99\u89C2\u7684\u4F53\u73B0\uFF0C\u4E5F\u8BC1\u660E\u8DE8\u533A\u57DF\u6587\u5316\u4EA4\u6D41\u3002"
+  narration: {fileID: 0}

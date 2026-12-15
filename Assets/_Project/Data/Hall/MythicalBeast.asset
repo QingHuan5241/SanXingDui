@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76518971df60dba4299528182683d55d, type: 3}
+  m_Name: MythicalBeast
+  m_EditorClassIdentifier: 
+  exhibitId: EXH-GODLION-001
+  displayName: "\u9752\u94DC\u795E\u517D"
+  period: "\u4E09\u661F\u5806\u6587\u5316"
+  craft: "\u5206\u94F8\u3001\u8303\u94F8\uFF1B\u6D6E\u96D5\uFF1B\u69AB\u536F"
+  description: "\u7279\u5F81\uFF1A\u957F\u8D85 1 \u7C73\uFF0C\u91CD\u8FD1 300 \u65A4\uFF0C\u591A\u79CD\u795E\u517D\u590D\u5408\u5F62\u8C61\uFF0C\u5927\u5934\u3001\u9614\u5634\u3001\u7EC6\u8170\uFF0C\u56DB\u8E44\u5E26\u7EB9\u9970\u3002\u5934\u9876\u7ACB\u5C0F\u94DC\u4EBA\uFF0C\u80F8\u53E3\u3001\u8111\u540E\u523B\u6709\u795E\u6811\u7EB9\u6837\uFF1B\u53EF\u548C\u9876\u5C0A\u8DEA\u5750\u4EBA\u50CF\u8DE8\u5751\u62FC\u5408\u3002\n\n\u610F\u4E49\uFF1A\u796D\u7940\u4F53\u7CFB\u91CC\u7684\u795E\u517D\u5A92\u4ECB\uFF0C\u627F\u8F7D\u901A\u7075\u529F\u80FD\uFF1B\u662F\u5929\u5730\u3001\u4EBA\u795E\u4E4B\u95F4\u7684\u5750\u9A91\uFF0C\u4F53\u73B0\u53E4\u8700\u590D\u5408\u578B\u795E\u7075\u89C2\u5FF5\u4E0E\u5B8F\u5927\u796D\u7940\u573A\u666F\u3002"
+  narration: {fileID: 0}

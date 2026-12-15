@@ -15,15 +15,15 @@ namespace ArchaeologyMuseum.Editor
     {
         const string ModelRoot = "Assets/_Project/Art/Hall/Models";
         const string ExtractedRoot = ModelRoot + "/Extracted";
-        const int DefaultMaxTextureSize = 2048;
+        const int DefaultMaxTextureSize = 1024;
 
         [MenuItem("Archaeology Museum/Fix Moxing Textures & Materials")]
         public static void FixAllMoxingModelsMenu()
         {
-            FixAllMoxingModels(showDialog: true);
+            FixAllMoxingModels(showDialog: true, skipAlreadyFixed: false);
         }
 
-        public static void FixAllMoxingModels(bool showDialog = false)
+        public static void FixAllMoxingModels(bool showDialog = false, bool skipAlreadyFixed = true)
         {
             if (!AssetDatabase.IsValidFolder(ModelRoot))
             {
@@ -45,9 +45,14 @@ namespace ArchaeologyMuseum.Editor
             }
 
             fbxPaths.Sort(StringComparer.OrdinalIgnoreCase);
-            if (fbxPaths.Count == 0)
+            FixModelList(fbxPaths, skipAlreadyFixed, showDialog);
+        }
+
+        public static void FixModelList(IList<string> fbxPaths, bool skipAlreadyFixed = true, bool showDialog = false)
+        {
+            if (fbxPaths == null || fbxPaths.Count == 0)
             {
-                Debug.LogWarning($"[Museum] No FBX files found under {ModelRoot}");
+                Debug.LogWarning("[Museum] No FBX files provided for texture fix.");
                 return;
             }
 
@@ -55,6 +60,7 @@ namespace ArchaeologyMuseum.Editor
             AssetDatabase.Refresh();
 
             var fixedCount = 0;
+            var skippedCount = 0;
             var remapByModelPath = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
 
             try
@@ -62,7 +68,17 @@ namespace ArchaeologyMuseum.Editor
                 for (var i = 0; i < fbxPaths.Count; i++)
                 {
                     var fbxPath = fbxPaths[i];
+                    if (string.IsNullOrEmpty(fbxPath) || !File.Exists(Path.GetFullPath(fbxPath)))
+                        continue;
+
                     var fileName = Path.GetFileNameWithoutExtension(fbxPath);
+                    if (skipAlreadyFixed && TryGetExistingRemappedMaterial(fbxPath, out var existingMat))
+                    {
+                        remapByModelPath[fbxPath] = existingMat;
+                        skippedCount++;
+                        continue;
+                    }
+
                     EditorUtility.DisplayProgressBar(
                         "Fixing Moxing FBX Textures",
                         $"Processing {fileName} ({i + 1}/{fbxPaths.Count})...",
@@ -86,16 +102,39 @@ namespace ArchaeologyMuseum.Editor
 
             var sceneUpdated = RefreshActiveSceneInstances(remapByModelPath);
 
-            var summary = $"[Museum] Fixed textures & URP PBR materials for {fixedCount}/{fbxPaths.Count} FBX model(s). Updated {sceneUpdated} renderer(s) in active scene.";
+            var summary = $"[Museum] Fixed {fixedCount} FBX model(s), skipped {skippedCount} already-remapped model(s) (total {fbxPaths.Count}). Updated {sceneUpdated} renderer(s) in active scene.";
             Debug.Log(summary);
 
             if (showDialog)
             {
                 EditorUtility.DisplayDialog(
                     "Moxing 贴图与材质修复完成",
-                    $"已自动解包并修复 {fixedCount} 个 FBX 模型的 PBR 贴图与材质（已按模型分目录防重名覆盖，并合成 URP MetallicSmoothness 贴图）。\n\n当前场景中已同步刷新 {sceneUpdated} 个模型渲染器。",
+                    $"本次新修复 {fixedCount} 个 FBX 模型（跳过已修复 {skippedCount} 个），均已按模型分目录解包并合成 URP MetallicSmoothness 贴图。\n\n当前场景中已同步刷新 {sceneUpdated} 个模型渲染器。",
                     "确定");
             }
+        }
+
+        static bool TryGetExistingRemappedMaterial(string fbxPath, out Material existingMat)
+        {
+            existingMat = null;
+            var importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+            if (importer == null)
+                return false;
+
+            var externalMap = importer.GetExternalObjectMap();
+            if (externalMap == null || externalMap.Count == 0)
+                return false;
+
+            foreach (var kv in externalMap)
+            {
+                if (kv.Value is Material mat && mat != null)
+                {
+                    existingMat = mat;
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         static Material ProcessSingleFbx(string fbxPath)
