@@ -39,6 +39,8 @@
 *.mb     filter=lfs diff=lfs merge=lfs -text
 *.3ds    filter=lfs diff=lfs merge=lfs -text
 *.dae    filter=lfs diff=lfs merge=lfs -text
+*.glb    filter=lfs diff=lfs merge=lfs -text
+*.gltf   filter=lfs diff=lfs merge=lfs -text
 
 *.psd    filter=lfs diff=lfs merge=lfs -text
 *.tga    filter=lfs diff=lfs merge=lfs -text
